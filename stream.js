@@ -1,12 +1,8 @@
-/* HOLO_STREAM_V=3.6 */
+/* HOLO_STREAM_V=3.8 */
 (function(){
-  if (window.__HOLO_STREAM_V36__) return;
+  if (window.__HOLO_STREAM_V38__) return;
+  window.__HOLO_STREAM_V38__ = true;
   window.__HOLO_STREAM_V36__ = true;
-  window.__HOLO_STREAM_V35__ = true;
-  window.__HOLO_STREAM_V34__ = true;
-  window.__HOLO_STREAM_V33__ = true;
-  window.__HOLO_STREAM_V32__ = true;
-  window.__HOLO_STREAM_V31__ = true;
 
   // Clear older stream caches once so VisionQuest & all titles refresh cleanly
   try {
@@ -1433,4 +1429,115 @@
     if (slot && slot.dataset.holoBound !== "1") initStreamSlot(slot);
   });
   obs.observe(document.documentElement, { childList: true, subtree: true });
+
+  /* HOLO_TG_WIDGET_START */
+  (function initHoloAestheticTg() {
+    const TG_URL = "https://t.me/holoapp_1";
+    const TG_SVG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="#ffffff" aria-hidden="true"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg>';
+
+    function openHoloTg() {
+      if (window.AndroidBridge && window.AndroidBridge.openExternal) {
+        window.AndroidBridge.openExternal(TG_URL);
+      } else {
+        window.open(TG_URL, "_blank");
+      }
+    }
+
+    if (!document.getElementById("holoTgStyle")) {
+      const st = document.createElement("style");
+      st.id = "holoTgStyle";
+      st.textContent =
+        "@keyframes holoShimmer{0%{transform:translateX(-140%) skewX(-20deg)}35%,100%{transform:translateX(260%) skewX(-20deg)}}" +
+        "@keyframes holoHalo{0%,100%{box-shadow:0 0 0 0 rgba(42,171,238,0.45)}70%{box-shadow:0 0 0 7px rgba(42,171,238,0)}}" +
+        "@keyframes holoDot{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.85)}}" +
+        "#holoTgPill{position:fixed;right:14px;bottom:18px;z-index:9400;overflow:hidden;display:flex;align-items:center;gap:9px;padding:6px 14px 6px 7px;border-radius:999px;background:linear-gradient(135deg,rgba(255,255,255,0.92),rgba(241,245,249,0.88));border:1px solid rgba(15,23,42,0.14);box-shadow:0 12px 30px -6px rgba(15,23,42,0.22),inset 0 1px 0 rgba(255,255,255,0.95);cursor:pointer;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);transition:all .28s cubic-bezier(.22,1,.36,1);-webkit-tap-highlight-color:transparent;}" +
+        "#holoTgPill::after{content:'';position:absolute;top:0;left:0;width:42%;height:100%;background:linear-gradient(90deg,transparent,rgba(255,255,255,0.75),transparent);animation:holoShimmer 4.6s ease-in-out infinite;pointer-events:none;}" +
+        "#holoTgPill:active{transform:scale(0.94);}" +
+        "#holoTgPill .htg-orb{position:relative;width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,#38bdf8,#0284c7);display:flex;align-items:center;justify-content:center;flex-shrink:0;animation:holoHalo 2.6s infinite;}" +
+        "#holoTgPill .htg-meta{display:flex;flex-direction:column;line-height:1.15;max-width:130px;opacity:1;overflow:hidden;white-space:nowrap;transition:max-width .26s ease,opacity .18s ease;}" +
+        "#holoTgPill .htg-sub{display:flex;align-items:center;gap:4px;font-size:8.5px;font-weight:800;letter-spacing:.7px;color:#64748b;text-transform:uppercase;}" +
+        "#holoTgPill .htg-dot{width:5px;height:5px;border-radius:50%;background:#10b981;animation:holoDot 1.8s infinite;}" +
+        "#holoTgPill .htg-handle{font-size:12px;font-weight:800;color:#0f172a;letter-spacing:-0.2px;}" +
+        "#holoTgPill.htg-mini{padding:6px;gap:0;border-radius:50%;}" +
+        "#holoTgPill.htg-mini .htg-meta{max-width:0;opacity:0;}" +
+        "#holoTgDetailCard{position:relative;overflow:hidden;margin:16px 0 24px;padding:15px 16px;border-radius:18px;background:linear-gradient(135deg,#0f172a 0%,#1e293b 58%,#0c4a6e 100%);border:1px solid rgba(255,255,255,0.12);box-shadow:0 14px 32px -10px rgba(15,23,42,0.45);display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .2s ease;}" +
+        "#holoTgDetailCard::before{content:'';position:absolute;top:-38px;right:-24px;width:120px;height:120px;border-radius:50%;background:radial-gradient(circle,rgba(56,189,248,0.38),transparent 70%);pointer-events:none;}" +
+        "#holoTgDetailCard::after{content:'';position:absolute;top:0;left:0;width:36%;height:100%;background:linear-gradient(90deg,transparent,rgba(255,255,255,0.09),transparent);animation:holoShimmer 5.5s ease-in-out infinite;pointer-events:none;}" +
+        "#holoTgDetailCard:active{transform:scale(0.98);}" +
+        "#holoTgDetailCard .htg-c-ico{width:42px;height:42px;border-radius:13px;background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.18);display:flex;align-items:center;justify-content:center;flex-shrink:0;backdrop-filter:blur(8px);}" +
+        "#holoTgDetailCard .htg-c-tag{display:inline-flex;align-items:center;gap:5px;font-size:9px;font-weight:800;letter-spacing:.8px;color:#7dd3fc;text-transform:uppercase;margin-bottom:2px;}" +
+        "#holoTgDetailCard .htg-c-title{font-size:14px;font-weight:800;color:#ffffff;letter-spacing:-0.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}" +
+        "#holoTgDetailCard .htg-c-desc{font-size:11px;font-weight:500;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px;}" +
+        "#holoTgDetailCard .htg-c-btn{position:relative;z-index:1;flex-shrink:0;background:#ffffff;color:#0f172a;padding:8px 15px;border-radius:999px;font-size:11.5px;font-weight:800;letter-spacing:-0.1px;box-shadow:0 4px 14px rgba(0,0,0,0.2);}";
+      (document.head || document.documentElement).appendChild(st);
+    }
+
+    function ensurePill() {
+      let pill = document.getElementById("holoTgPill");
+      if (!pill && document.body) {
+        pill = document.createElement("div");
+        pill.id = "holoTgPill";
+        pill.setAttribute("role", "button");
+        pill.innerHTML =
+          '<span class="htg-orb">' + TG_SVG + '</span>' +
+          '<span class="htg-meta">' +
+            '<span class="htg-sub"><span class="htg-dot"></span>OFFICIAL</span>' +
+            '<span class="htg-handle">@holoapp_1 ◡̈</span>' +
+          '</span>';
+        pill.onclick = openHoloTg;
+        document.body.appendChild(pill);
+      }
+      return pill;
+    }
+
+    function ensureDetailCard() {
+      const dlSec = document.getElementById("dlSection");
+      if (!dlSec || !dlSec.parentNode) return;
+      if (document.getElementById("holoTgDetailCard")) return;
+      const card = document.createElement("div");
+      card.id = "holoTgDetailCard";
+      card.innerHTML =
+        '<div style="display:flex;align-items:center;gap:12px;min-width:0;position:relative;z-index:1;">' +
+          '<div class="htg-c-ico">' + TG_SVG + '</div>' +
+          '<div style="min-width:0;">' +
+            '<div class="htg-c-tag"><span style="width:5px;height:5px;border-radius:50%;background:#34d399;display:inline-block;"></span>OFFICIAL CHANNEL ◡̈</div>' +
+            '<div class="htg-c-title">HOLO TV Community</div>' +
+            '<div class="htg-c-desc">@holoapp_1 • Cloud updates &amp; drops</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="htg-c-btn">Join ↗</div>';
+      card.onclick = openHoloTg;
+      dlSec.parentNode.insertBefore(card, dlSec.nextSibling);
+    }
+
+    function syncTgUi() {
+      const pill = ensurePill();
+      const onPlayer = Boolean(document.getElementById("holoStreamModal"));
+      const onDetail = Boolean(document.getElementById("streamSlot"));
+      if (pill) {
+        pill.style.display = (onPlayer || onDetail) ? "none" : "flex";
+      }
+      if (onDetail && !onPlayer) {
+        ensureDetailCard();
+      }
+    }
+
+    window.addEventListener("scroll", function() {
+      const pill = document.getElementById("holoTgPill");
+      if (!pill || pill.style.display === "none") return;
+      if (window.scrollY > 80) pill.classList.add("htg-mini");
+      else pill.classList.remove("htg-mini");
+    }, { passive: true });
+
+    const tgObs = new MutationObserver(syncTgUi);
+    tgObs.observe(document.documentElement, { childList: true, subtree: true });
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", syncTgUi);
+    } else {
+      syncTgUi();
+    }
+    setTimeout(syncTgUi, 350);
+  })();
+  /* HOLO_TG_WIDGET_END */
+
 })();
