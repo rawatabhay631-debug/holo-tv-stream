@@ -1,11 +1,12 @@
-/* HOLO_STREAM_V=3.3 */
+/* HOLO_STREAM_V=3.4 */
 (function(){
-  if (window.__HOLO_STREAM_V33__) return;
+  if (window.__HOLO_STREAM_V34__) return;
+  window.__HOLO_STREAM_V34__ = true;
   window.__HOLO_STREAM_V33__ = true;
   window.__HOLO_STREAM_V32__ = true;
   window.__HOLO_STREAM_V31__ = true;
 
-  // Clear older v3.3 stream cache once
+  // Clear older v3.4 stream cache once
   try {
     Object.keys(localStorage).forEach(function(k) {
       if (/^holo_st[123]?_/.test(k)) localStorage.removeItem(k);
@@ -543,12 +544,17 @@
     const turboBtn = document.getElementById("holoTurboBtn");
     const ccBtn = document.getElementById("holoCcBtn");
 
-    // Set CORS only on HLS proxy streams so Web Audio 300% boost works without breaking direct non-CORS hosts
+    let corsReady = Boolean(isHls);
+    let directUrls = (meta.fallbackUrls && meta.fallbackUrls.length) ? meta.fallbackUrls.slice() : [meta.m3u8];
+    let directIdx = 0;
+    let directTriedProxy = false;
+
     if (isHls) vid.crossOrigin = "anonymous";
 
     let audioCtx = null, gainNode = null, turboIdx = 0;
     const turboLevels = [1.0, 1.5, 2.0, 3.0];
     function ensureAudioBoost() {
+      if (!corsReady) return false;
       if (gainNode) return true;
       try {
         const AC = window.AudioContext || window.webkitAudioContext;
@@ -557,17 +563,34 @@
         const src = audioCtx.createMediaElementSource(vid);
         gainNode = audioCtx.createGain();
         gainNode.gain.value = 1.0;
+        const comp = audioCtx.createDynamicsCompressor();
+        comp.threshold.value = -6;
+        comp.ratio.value = 8;
         src.connect(gainNode);
-        gainNode.connect(audioCtx.destination);
+        gainNode.connect(comp);
+        comp.connect(audioCtx.destination);
         return true;
       } catch (_) { return false; }
     }
     turboBtn.onclick = function() {
+      if (!corsReady) {
+        vid.muted = false;
+        vid.volume = 1.0;
+        showOsd("🔊 100% Max (Native APK needed for Direct Boost)");
+        setControls(true);
+        return;
+      }
       turboIdx = (turboIdx + 1) % turboLevels.length;
       const g = turboLevels[turboIdx];
       if (ensureAudioBoost()) {
         if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(function(){});
         gainNode.gain.value = g;
+        vid.muted = false;
+      } else {
+        turboIdx = 0;
+        showOsd("🔊 100% Max");
+        setControls(true);
+        return;
       }
       const pct = Math.round(g * 100);
       turboBtn.textContent = (pct > 100 ? "🔥" : "⚡") + pct + "%";
@@ -639,7 +662,7 @@
     let mediaRecoveryCount = 0;
 
     function getExtPlayUrl() {
-      if (!isHls) return meta.m3u8;
+      if (!isHls) return (directUrls[directIdx] || meta.m3u8);
       const base = localProxyBase || ST_API;
       return base + "/hls?u=" + encodeURIComponent(meta.m3u8) + "&ref=" + encodeURIComponent(streamRef);
     }
@@ -682,6 +705,7 @@
     }
 
     function showCodecFallback(reason) {
+      midBar.style.display = "none";
       centerMsg.style.pointerEvents = "auto";
       centerMsg.style.display = "flex";
       centerMsg.innerHTML =
@@ -699,6 +723,7 @@
       const rb = document.getElementById("holoErrRetry");
       if (rb) rb.onclick = function() {
         useWorkerSeg = true;
+        midBar.style.display = "flex";
         centerMsg.style.pointerEvents = "none";
         centerMsg.innerHTML = '<div style="width:34px;height:34px;border:3px solid rgba(255,255,255,0.25);border-top-color:#fff;border-radius:50%;animation:sp 0.7s linear infinite;"></div><div style="color:#fff;font-size:12px;font-weight:700;">Retrying via Cloud Relay...</div>';
         startHlsPlayback();
@@ -862,6 +887,7 @@
 
     vid.addEventListener("playing", function() {
       centerMsg.style.display = "none";
+      midBar.style.display = "flex";
       playBtn.textContent = "❚❚";
       setControls(true);
     });
@@ -881,6 +907,22 @@
       }
     });
     vid.addEventListener("error", function() {
+      if (!isHls) {
+        if (directTriedProxy && corsReady) {
+          corsReady = false;
+          vid.removeAttribute("crossorigin");
+          vid.src = directUrls[directIdx] || meta.m3u8;
+          vid.play().catch(function(){});
+          return;
+        }
+        if (directIdx + 1 < directUrls.length) {
+          directIdx++;
+          directTriedProxy = false;
+          showOsd("↻ Trying compatible quality...");
+          startHlsPlayback();
+          return;
+        }
+      }
       const code = vid.error ? ("media_err_" + vid.error.code) : "video_err";
       showCodecFallback(code);
     });
@@ -949,7 +991,17 @@
       if (hlsInst) { try { hlsInst.destroy(); } catch (_) {} hlsInst = null; }
 
       if (!isHls) {
-        vid.src = meta.m3u8;
+        const curU = directUrls[directIdx] || meta.m3u8;
+        if (localProxyBase && !directTriedProxy) {
+          directTriedProxy = true;
+          corsReady = true;
+          vid.crossOrigin = "anonymous";
+          vid.src = localProxyBase + "/seg?u=" + encodeURIComponent(curU) + "&ref=";
+        } else {
+          corsReady = false;
+          vid.removeAttribute("crossorigin");
+          vid.src = curU;
+        }
         vid.play().catch(function(){});
         return;
       }
@@ -1026,13 +1078,15 @@
     startHlsPlayback();
   }
 
-  function findPlayableDirectFallback() {
+  function findAllPlayableDirectFallbacks() {
     const cards = Array.from(document.querySelectorAll("#dlSection .q-card"));
     const cands = [];
+    const seen = new Set();
     for (const card of cards) {
       const cardTxt = (card.textContent || "").toLowerCase();
       if (/\b(?:zip|pack|batch|complete)\b/.test(cardTxt)) continue;
-      const isX264 = /x264/.test(cardTxt);
+      const isHevc = /\b(?:hevc|x265|10bit|4k|2160p)\b/.test(cardTxt);
+      const isX264 = /\bx264\b/.test(cardTxt);
       const is480or720 = /\b(?:480p|720p|ep\s*1)\b/.test(cardTxt);
       const btns = Array.from(card.querySelectorAll(".dl-btn"));
       for (const b of btns) {
@@ -1042,13 +1096,18 @@
         const m = oc.match(/openExternal\(['"](https?:\/\/[^'"]+)['"]\)/);
         if (!m) continue;
         const u = m[1];
-        if (/\.zip(?:\?|$)|storage\.googleapis\.com/i.test(u)) continue;
-        const score = (isX264 ? 0 : 10) + (is480or720 ? 0 : 5) + (/pixeldrain/i.test(u) ? 0 : 2);
+        if (seen.has(u) || /\.zip(?:\?|$)|storage\.googleapis\.com/i.test(u)) continue;
+        seen.add(u);
+        const score = (isHevc ? 30 : 0) + (isX264 ? 0 : 10) + (is480or720 ? 0 : 6) + (/pixeldrain/i.test(u) ? 0 : 4);
         cands.push({ url: u, score: score });
       }
     }
     cands.sort(function(a, b) { return a.score - b.score; });
-    return cands.length ? cands[0].url : "";
+    return cands.map(function(c) { return c.url; });
+  }
+  function findPlayableDirectFallback() {
+    const all = findAllPlayableDirectFallbacks();
+    return all.length ? all[0] : "";
   }
 
   function renderStreamCard(slot, meta, title) {
@@ -1056,7 +1115,7 @@
     if (!meta || !meta.found) {
       const fallbackDirect = findPlayableDirectFallback();
       if (fallbackDirect) {
-        const fbMeta = { found: true, isDirectFile: true, isSeries: false, m3u8: fallbackDirect, ref: "" };
+        const fbMeta = { found: true, isDirectFile: true, isSeries: false, m3u8: fallbackDirect, fallbackUrls: findAllPlayableDirectFallbacks(), ref: "" };
         activeStreamMeta = fbMeta;
         slot.innerHTML =
           '<div style="margin-bottom:14px;padding:12px;border-radius:14px;background:#ffffff;border:1.5px solid #0f172a;box-shadow:0 2px 6px rgba(15,23,42,0.05);">' +
@@ -1079,7 +1138,7 @@
       setTimeout(function() {
         const lateDirect = findPlayableDirectFallback();
         if (lateDirect && document.body.contains(slot)) {
-          renderStreamCard(slot, { found: true, isDirectFile: true, isSeries: false, m3u8: lateDirect, ref: "" }, title);
+          renderStreamCard(slot, { found: true, isDirectFile: true, isSeries: false, m3u8: lateDirect, fallbackUrls: findAllPlayableDirectFallbacks(), ref: "" }, title);
         } else {
           const ft = document.getElementById("holoStFallbackTxt");
           if (ft) ft.textContent = "Direct Download Only";
