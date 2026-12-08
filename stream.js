@@ -1,13 +1,43 @@
-/* HOLO_STREAM_V=1.0 */
+/* HOLO_STREAM_V=2.0 */
 (function(){
-  if (window.__HOLO_STREAM_V1__) return;
-  window.__HOLO_STREAM_V1__ = true;
+  if (window.__HOLO_STREAM_V2__) return;
+  window.__HOLO_STREAM_V2__ = true;
 
   const ST_API = "https://holo-stream.holost-rawatabhay631-deb.workers.dev";
   const HP_BASE = "https://hdplay4u.tv";
-  const SEAL_KEY = "pa4u-stream-seal-v1";
   let hlsInst = null;
   let activeStreamMeta = null;
+
+  // Dedicated callback map (never overwrites window.__mb3NativeCb per request!)
+  const stPending = {};
+  let stSeq = 0;
+
+  function installCallbackHook() {
+    const cur = window.__mb3NativeCb;
+    if (cur && cur.__isHoloStreamHook) return;
+    const hooked = function(id, status, finalUrl, b64) {
+      if (stPending[id]) {
+        const fn = stPending[id];
+        delete stPending[id];
+        let text = "";
+        try {
+          const bin = atob(b64 || "");
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          text = new TextDecoder("utf-8").decode(bytes);
+        } catch (_) {
+          try { text = atob(b64 || ""); } catch (_) {}
+        }
+        fn({ ok: status >= 200 && status < 300, status: status, finalUrl: finalUrl || "", text: text });
+        return;
+      }
+      if (cur) cur(id, status, finalUrl, b64);
+    };
+    hooked.__isHoloStreamHook = true;
+    window.__mb3NativeCb = hooked;
+  }
+  installCallbackHook();
+  setTimeout(installCallbackHook, 500);
 
   function sEsc(s) {
     return String(s || "").replace(/[&<>"']/g, function(c) {
@@ -19,6 +49,7 @@
     return String(t || "")
       .replace(/<[^>]+>/g, " ")
       .replace(/\[[^\]]*\]/g, " ")
+      .replace(/\([^)]*(?:season|s0?\d+|19\d{2}|20\d{2}|hindi|dub|web|bluray)[^)]*\)/gi, " ")
       .replace(/\(?\b(?:19|20)\d{2}\b\)?/g, " ")
       .replace(/\b(?:season\s*\d+|s0?\d+|hindi|english|dual\s*audio|web-?dl|bluray|ds4k|4k|1080p|720p|480p|full\s*movie|all\s*episodes|hevc|x264|x265|10bit|tvseries|nf\s*series|primevideo).*$/i, "")
       .replace(/[:|()]+/g, " ")
@@ -26,56 +57,75 @@
       .trim();
   }
 
-  function safeAtob(s) {
+  function safeAtobBytes(s) {
     try {
       const clean = String(s || "").replace(/[^A-Za-z0-9+/=_-]/g, "").replace(/-/g, "+").replace(/_/g, "/");
       const pad = clean.length % 4 ? clean + "=".repeat(4 - (clean.length % 4)) : clean;
-      return atob(pad);
-    } catch (_) { return ""; }
+      const bin = atob(pad);
+      const arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      return arr;
+    } catch (_) { return null; }
   }
 
-  function unsealToken(val) {
+  function safeAtobStr(s) {
+    const b = safeAtobBytes(s);
+    if (!b) return "";
+    try { return new TextDecoder("utf-8").decode(b); } catch (_) { return ""; }
+  }
+
+  // Supports WebCrypto AES-GCM / AES-CBC + XOR + Base64 unseal formats
+  async function unsealUniversal(cipherB64, secretKey) {
     try {
-      const raw = safeAtob(val);
-      if (!raw) return "";
-      if (/^https?:\/\//i.test(raw.trim())) return raw.trim();
-      let out = "";
-      for (let i = 0; i < raw.length; i++) {
-        out += String.fromCharCode(raw.charCodeAt(i) ^ SEAL_KEY.charCodeAt(i % SEAL_KEY.length));
+      const plain = safeAtobStr(cipherB64);
+      if (/^https?:\/\//i.test(plain.trim())) return plain.trim();
+
+      const keyStr = secretKey || "pa4u-stream-seal-v1";
+      const raw = safeAtobBytes(cipherB64);
+      if (!raw || raw.length < 16) return "";
+
+      // 1. Try AES-GCM (12-byte IV + ciphertext + 16-byte tag) with SHA-256(keyStr)
+      if (window.crypto && window.crypto.subtle && raw.length > 28) {
+        try {
+          const enc = new TextEncoder();
+          const keyHash = await window.crypto.subtle.digest("SHA-256", enc.encode(keyStr));
+          const aesKey = await window.crypto.subtle.importKey("raw", keyHash, { name: "AES-GCM" }, false, ["decrypt"]);
+          const iv = raw.slice(0, 12);
+          const data = raw.slice(12);
+          const decBuf = await window.crypto.subtle.decrypt({ name: "AES-GCM", iv: iv }, aesKey, data);
+          const out = new TextDecoder("utf-8").decode(decBuf).trim();
+          if (/^https?:\/\//i.test(out)) return out;
+        } catch (_) {}
       }
-      if (/^https?:\/\//i.test(out.trim())) return out.trim();
-      const rev = out.split("").reverse().join("").trim();
+
+      // 2. Try XOR with keyStr
+      let xorOut = "";
+      for (let i = 0; i < raw.length; i++) {
+        xorOut += String.fromCharCode(raw[i] ^ keyStr.charCodeAt(i % keyStr.length));
+      }
+      if (/^https?:\/\//i.test(xorOut.trim())) return xorOut.trim();
+      const rev = xorOut.split("").reverse().join("").trim();
       if (/^https?:\/\//i.test(rev)) return rev;
     } catch (_) {}
     return "";
   }
 
   function phoneGet(url, ref, ms) {
+    installCallbackHook();
     return new Promise(function(resolve) {
       if (!window.AndroidBridge || !window.AndroidBridge.fetchAsync) {
         return resolve({ ok: false, status: 0, finalUrl: url, text: "" });
       }
-      const id = "st_" + Date.now() + "_" + Math.floor(Math.random() * 99999);
-      const origCb = window.__mb3NativeCb;
+      const id = "st_" + (++stSeq) + "_" + Date.now();
       const timer = setTimeout(function() {
-        resolve({ ok: false, status: 408, finalUrl: url, text: "" });
-      }, ms || 6500);
-      window.__mb3NativeCb = function(cbId, st, fUrl, b64) {
-        if (cbId !== id) {
-          if (origCb) origCb(cbId, st, fUrl, b64);
-          return;
+        if (stPending[id]) {
+          delete stPending[id];
+          resolve({ ok: false, status: 408, finalUrl: url, text: "" });
         }
+      }, ms || 7000);
+      stPending[id] = function(res) {
         clearTimeout(timer);
-        let text = "";
-        try {
-          const bin = atob(b64 || "");
-          const bytes = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-          text = new TextDecoder("utf-8").decode(bytes);
-        } catch (_) {
-          try { text = atob(b64 || ""); } catch (_) {}
-        }
-        resolve({ ok: st >= 200 && st < 300, status: st, finalUrl: fUrl || url, text: text });
+        resolve(res);
       };
       window.AndroidBridge.fetchAsync(id, url, ref || "");
     });
@@ -83,14 +133,14 @@
 
   function stCacheGet(k) {
     try {
-      const v = JSON.parse(localStorage.getItem("holo_st_" + k) || "null");
+      const v = JSON.parse(localStorage.getItem("holo_st2_" + k) || "null");
       if (v && (Date.now() - v.t) < 1200000) return v.d;
     } catch (_) {}
     return null;
   }
 
   function stCacheSet(k, d) {
-    try { localStorage.setItem("holo_st_" + k, JSON.stringify({ t: Date.now(), d: d })); } catch (_) {}
+    try { localStorage.setItem("holo_st2_" + k, JSON.stringify({ t: Date.now(), d: d })); } catch (_) {}
   }
 
   async function stKvGet(key) {
@@ -123,7 +173,7 @@
     const types = isSeries ? ["series", "movie"] : ["movie", "series"];
     for (const mt of types) {
       const u = "https://v3-cinemeta.strem.io/catalog/" + mt + "/top/search=" + encodeURIComponent(q) + ".json";
-      const r = await phoneGet(u, "", 5000);
+      const r = await phoneGet(u, "", 5500);
       if (r.ok && r.text) {
         try {
           const j = JSON.parse(r.text);
@@ -138,23 +188,31 @@
     return "";
   }
 
-  function extractPlayableFromHtml(html) {
+  async function extractPlayableFromHtml(html) {
     if (!html) return "";
+
     // 1. Direct m3u8 / master.txt / playlist URL
     const m1 = html.match(/https?:\/\/[^\s"'<>\\]+?(?:\.m3u8|master\.txt|playlist\.m3u8|index\.m3u8)[^\s"'<>\\]*/i);
     if (m1) return m1[0].replace(/\\\//g, "/").replace(/&amp;/g, "&");
 
-    // 2. Sealed stream token (unseal)
-    const sealMatches = html.match(/(?:unseal|video_url|m3u8_url|stream_url|file)\s*(?:\(|[:=])\s*['"]([A-Za-z0-9+/=_-]{24,})['"]/gi) || [];
+    // 2. unseal("cipher", "key") two-arg or one-arg call
+    const un2 = html.match(/unseal\s*\(\s*['"]([A-Za-z0-9+/=_-]{20,})['"]\s*(?:,\s*['"]([^'"]+)['"])?\s*\)/i);
+    if (un2) {
+      const u = await unsealUniversal(un2[1], un2[2] || "");
+      if (u && /^https?:\/\//i.test(u)) return u;
+    }
+
+    // 3. Sealed stream variable assignment
+    const sealMatches = html.match(/(?:video_url|m3u8_url|stream_url|sealed_url|hls_url|file)\s*[:=]\s*['"]([A-Za-z0-9+/=_-]{24,})['"]/gi) || [];
     for (const sm of sealMatches) {
       const tokM = sm.match(/['"]([A-Za-z0-9+/=_-]{24,})['"]/);
       if (tokM) {
-        const u = unsealToken(tokM[1]);
+        const u = await unsealUniversal(tokM[1], "");
         if (u && /^https?:\/\//i.test(u)) return u;
       }
     }
 
-    // 3. JSON sources/file field
+    // 4. Plain JSON sources/file field
     const m3 = html.match(/["'](?:m3u8_url|video_url|file|source|hls|stream)["']\s*:\s*["'](https?:\\?\/\\?\/[^"']+)["']/i);
     if (m3) {
       const u = m3[1].replace(/\\\//g, "/").replace(/&amp;/g, "&");
@@ -163,7 +221,7 @@
     return "";
   }
 
-  function parseSeriesEpisodesFromHtml(html, imdb, season) {
+  function parseSeriesEpisodesFromHtml(html, season) {
     const eps = [];
     const seen = new Set();
     const rx = new RegExp("(?:s-0?" + season + "\\/ep-0?(\\d{1,3})|ep-0?(\\d{1,3})|episode\\s*0?(\\d{1,3}))", "gi");
@@ -214,23 +272,23 @@
 
     let epsList = [];
     for (const u of cands) {
-      const res = await phoneGet(u, HP_BASE + "/", 6000);
+      const res = await phoneGet(u, HP_BASE + "/", 6500);
       if (!res.ok || !res.text) continue;
       if (isSeries && !epsList.length) {
-        epsList = parseSeriesEpisodesFromHtml(res.text, imdbId, s);
+        epsList = parseSeriesEpisodesFromHtml(res.text, s);
       }
-      let m3u8 = extractPlayableFromHtml(res.text);
-      // Check embedded iframe if main watch page wraps player in iframe
+      let m3u8 = await extractPlayableFromHtml(res.text);
       if (!m3u8) {
         const ifr = res.text.match(/<iframe[^>]+src=["'](https?:\/\/[^"']+)["']/i);
         if (ifr && !/youtube|google|facebook/i.test(ifr[1])) {
-          const r2 = await phoneGet(ifr[1], u, 5000);
-          if (r2.ok && r2.text) m3u8 = extractPlayableFromHtml(r2.text);
+          const r2 = await phoneGet(ifr[1], u, 5500);
+          if (r2.ok && r2.text) m3u8 = await extractPlayableFromHtml(r2.text);
         }
       }
       if (m3u8) {
         const out = {
           found: true,
+          isDirectFile: !/\.m3u8|master\.txt/i.test(m3u8),
           imdb: imdbId,
           isSeries: isSeries,
           season: s,
@@ -271,7 +329,8 @@
   async function openStreamPlayer(meta, title) {
     closeStreamPlayer();
     const proxyBase = (window.AndroidBridge && window.AndroidBridge.getProxyBase) ? window.AndroidBridge.getProxyBase() : "";
-    const playUrl = proxyBase
+    const isHls = !meta.isDirectFile && /\.m3u8|master\.txt/i.test(meta.m3u8);
+    const playUrl = (isHls && proxyBase)
       ? (proxyBase + "/hls?u=" + encodeURIComponent(meta.m3u8) + "&ref=" + encodeURIComponent(meta.ref || (HP_BASE + "/")))
       : meta.m3u8;
 
@@ -287,9 +346,12 @@
       '<div style="flex:1;background:#000;display:flex;align-items:center;justify-content:center;position:relative;">' +
         '<video id="holoStreamVid" controls autoplay playsinline style="width:100%;max-height:100%;background:#000;"></video>' +
       '</div>' +
-      '<div style="padding:12px 14px;background:#f8fafc;border-top:1px solid #e2e8f0;display:flex;gap:8px;">' +
-        '<button id="holoStFs" style="flex:1;background:#0f172a;color:#fff;border:none;border-radius:11px;padding:11px;font-weight:800;font-size:13px;">⛶ Fullscreen Landscape</button>' +
-        '<button id="holoStExt" style="flex:1;background:#16a34a;color:#fff;border:none;border-radius:11px;padding:11px;font-weight:800;font-size:13px;">▶ Open in MX / VLC</button>' +
+      '<div style="padding:12px 14px;background:#f8fafc;border-top:1px solid #e2e8f0;display:flex;flex-direction:column;gap:8px;">' +
+        '<div style="font-size:11px;color:#64748b;text-align:center;font-weight:600;">Dual-Audio / MKV ke liye MX Player ya VLC best chalta hai:</div>' +
+        '<div style="display:flex;gap:8px;">' +
+          '<button id="holoStFs" style="flex:1;background:#0f172a;color:#fff;border:none;border-radius:11px;padding:11px;font-weight:800;font-size:13px;">⛶ Fullscreen</button>' +
+          '<button id="holoStExt" style="flex:1;background:#16a34a;color:#fff;border:none;border-radius:11px;padding:11px;font-weight:800;font-size:13px;">▶ Play in MX / VLC</button>' +
+        '</div>' +
       '</div>';
     document.body.appendChild(ov);
 
@@ -306,27 +368,70 @@
       }
     };
 
-    const hasHls = await loadHlsScript();
-    if (hasHls && window.Hls && window.Hls.isSupported()) {
-      hlsInst = new window.Hls({ maxBufferLength: 30, enableWorker: true });
-      hlsInst.loadSource(playUrl);
-      hlsInst.attachMedia(vid);
-      hlsInst.on(window.Hls.Events.MANIFEST_PARSED, function() {
-        vid.play().catch(function(){});
-      });
-    } else {
-      vid.src = playUrl;
-      vid.play().catch(function(){});
+    if (isHls) {
+      const hasHls = await loadHlsScript();
+      if (hasHls && window.Hls && window.Hls.isSupported()) {
+        hlsInst = new window.Hls({ maxBufferLength: 30, enableWorker: true });
+        hlsInst.loadSource(playUrl);
+        hlsInst.attachMedia(vid);
+        hlsInst.on(window.Hls.Events.MANIFEST_PARSED, function() {
+          vid.play().catch(function(){});
+        });
+        return;
+      }
     }
+    vid.src = playUrl;
+    vid.play().catch(function(){});
+  }
+
+  function findVerifiedDirectLinkOnPage() {
+    // Picks the already-verified Pixeldrain / FSLv2 direct video link from the Download cards as fallback
+    const dlBtns = Array.from(document.querySelectorAll("#dlSection .dl-btn"));
+    for (const b of dlBtns) {
+      const oc = b.getAttribute("onclick") || "";
+      const m = oc.match(/openExternal\(['"](https?:\/\/[^'"]+)['"]\)/);
+      if (m && !/\.zip(?:\?|$)/i.test(m[1])) {
+        return m[1];
+      }
+    }
+    return "";
   }
 
   function renderStreamCard(slot, meta, title) {
     activeStreamMeta = meta;
     if (!meta || !meta.found) {
+      // Wait briefly for Download cards to verify if needed, then offer Direct HD Stream fallback!
+      const fallbackDirect = findVerifiedDirectLinkOnPage();
+      if (fallbackDirect) {
+        const fbMeta = { found: true, isDirectFile: true, isSeries: false, m3u8: fallbackDirect, ref: "" };
+        activeStreamMeta = fbMeta;
+        slot.innerHTML =
+          '<div style="margin-bottom:14px;padding:12px;border-radius:14px;background:#ffffff;border:1.5px solid #0f172a;box-shadow:0 2px 6px rgba(15,23,42,0.05);">' +
+            '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">' +
+              '<span style="font-weight:800;font-size:13px;color:#0f172a;">🎬 Direct HD Stream Ready</span>' +
+              '<span style="font-size:10px;font-weight:800;padding:2px 8px;border-radius:99px;background:#ecfdf5;color:#047857;">DIRECT PLAY</span>' +
+            '</div>' +
+            '<button id="holoWatchNowBtn" style="width:100%;border:none;border-radius:10px;padding:11px;background:#0f172a;color:#fff;font-weight:800;font-size:13px;cursor:pointer;">▶ Watch Direct HD Stream</button>' +
+          '</div>';
+        document.getElementById("holoWatchNowBtn").onclick = function() {
+          openStreamPlayer(activeStreamMeta, title);
+        };
+        return;
+      }
+
       slot.innerHTML =
         '<div style="margin-bottom:14px;padding:10px 12px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;font-size:12px;color:#64748b;font-weight:700;">' +
-          '<span>🎬 Online Stream</span><span>Direct Download Only</span>' +
+          '<span>🎬 Online Stream</span><span id="holoStFallbackTxt">Checking direct stream...</span>' +
         '</div>';
+      setTimeout(function() {
+        const lateDirect = findVerifiedDirectLinkOnPage();
+        if (lateDirect && document.body.contains(slot)) {
+          renderStreamCard(slot, { found: true, isDirectFile: true, isSeries: false, m3u8: lateDirect, ref: "" }, title);
+        } else {
+          const ft = document.getElementById("holoStFallbackTxt");
+          if (ft) ft.textContent = "Direct Download Only";
+        }
+      }, 2500);
       return;
     }
 
