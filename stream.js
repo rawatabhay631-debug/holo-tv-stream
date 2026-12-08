@@ -1,15 +1,16 @@
-/* HOLO_STREAM_V=3.4 */
+/* HOLO_STREAM_V=3.5 */
 (function(){
-  if (window.__HOLO_STREAM_V34__) return;
+  if (window.__HOLO_STREAM_V35__) return;
+  window.__HOLO_STREAM_V35__ = true;
   window.__HOLO_STREAM_V34__ = true;
   window.__HOLO_STREAM_V33__ = true;
   window.__HOLO_STREAM_V32__ = true;
   window.__HOLO_STREAM_V31__ = true;
 
-  // Clear older v3.4 stream cache once
+  // Clear older stream caches once so fresh multi-server & episode lists load
   try {
     Object.keys(localStorage).forEach(function(k) {
-      if (/^holo_st[123]?_/.test(k)) localStorage.removeItem(k);
+      if (/^holo_st(?:[123]|3[1234])_/.test(k)) localStorage.removeItem(k);
     });
   } catch (_) {}
 
@@ -22,7 +23,6 @@
   const stPending = {};
   let stSeq = 0;
 
-  // Preload hls.js immediately so Watch click stays synchronous (allows instant Landscape Fullscreen!)
   (function preloadHls() {
     if (window.Hls) return;
     const sc = document.createElement("script");
@@ -68,12 +68,29 @@
     return String(t || "")
       .replace(/<[^>]+>/g, " ")
       .replace(/\[[^\]]*\]/g, " ")
-      .replace(/\([^)]*(?:season|s0?\d+|19\d{2}|20\d{2}|hindi|dub|web|bluray)[^)]*\)/gi, " ")
+      .replace(/\([^)]*(?:season|s0?\d+|19\d{2}|20\d{2}|hindi|dub|web|bluray|part\s*\d)[^)]*\)/gi, " ")
       .replace(/\(?\b(?:19|20)\d{2}\b\)?/g, " ")
-      .replace(/\b(?:season\s*\d+|s0?\d+|hindi|english|dual\s*audio|web-?dl|bluray|ds4k|4k|1080p|720p|480p|full\s*movie|all\s*episodes|hevc|x264|x265|10bit|tvseries|nf\s*series|primevideo).*$/i, "")
+      .replace(/\b(?:season\s*\d+|s0?\d+|hindi|english|tamil|telugu|dual\s*audio|web-?dl|bluray|ds4k|4k|1080p|720p|480p|full\s*movie|all\s*episodes|hevc|x264|x265|10bit|tvseries|nf\s*series|disneyplus\s*series|primevideo|series).*$/i, "")
       .replace(/[:|()]+/g, " ")
       .replace(/\s+/g, " ")
       .trim();
+  }
+
+  function buildSearchVariants(rawTitle) {
+    const base = cleanTitleForSearch(rawTitle);
+    const out = [];
+    function add(q) {
+      q = String(q || "").replace(/\s+/g, " ").trim();
+      if (q.length >= 2 && out.indexOf(q) === -1) out.push(q);
+    }
+    add(base);
+    // Split CamelCase titles like "VisionQuest" -> "Vision Quest", "SpiderMan" -> "Spider Man"
+    const spaced = base.replace(/([a-z])([A-Z])/g, "$1 $2");
+    add(spaced);
+    // Remove trailing punctuation / numbers if needed
+    const noDash = spaced.replace(/[-–—]/g, " ");
+    add(noDash);
+    return out.slice(0, 3);
   }
 
   function unsealPa4u(val, key) {
@@ -121,14 +138,14 @@
 
   function stCacheGet(k) {
     try {
-      const v = JSON.parse(localStorage.getItem("holo_st31_" + k) || "null");
+      const v = JSON.parse(localStorage.getItem("holo_st35_" + k) || "null");
       if (v && (Date.now() - v.t) < 1200000) return v.d;
     } catch (_) {}
     return null;
   }
 
   function stCacheSet(k, d) {
-    try { localStorage.setItem("holo_st31_" + k, JSON.stringify({ t: Date.now(), d: d })); } catch (_) {}
+    try { localStorage.setItem("holo_st35_" + k, JSON.stringify({ t: Date.now(), d: d })); } catch (_) {}
   }
 
   async function stKvGet(key) {
@@ -155,22 +172,71 @@
     } catch (_) {}
   }
 
+  // Search hdplay4u.tv directly via /api/search.php (handles IMDb IDs, VisionQuest / Vision Quest, etc.)
+  async function searchHdplayDirect(query, isSeries) {
+    if (!query || query.length < 2) return { imdb: "", urls: [] };
+    const urls = [];
+    let foundImdb = "";
+    const seen = new Set();
+
+    function pushUrl(u) {
+      if (!u || typeof u !== "string") return;
+      u = u.replace(/\\\//g, "/").trim();
+      if (u.indexOf("/") === 0) u = HP_BASE + u;
+      if (/^https?:\/\/[^/]*hdplay4u/i.test(u) && !seen.has(u)) {
+        seen.add(u);
+        urls.push(u);
+      }
+    }
+
+    const r = await phoneGet(HP_BASE + "/api/search.php?q=" + encodeURIComponent(query), HP_BASE + "/", 5500);
+    if (r.ok && r.text) {
+      const txt = r.text.trim();
+      const ttM = txt.match(/\b(tt\d{6,9})\b/i);
+      if (ttM) foundImdb = ttM[1];
+
+      try {
+        const j = JSON.parse(txt);
+        const arr = Array.isArray(j) ? j : (j.results || j.data || j.items || j.movies || j.posts || []);
+        if (Array.isArray(arr)) {
+          arr.slice(0, 5).forEach(function(item) {
+            if (!item) return;
+            const iid = item.imdb_id || item.imdb || item.tt_id || "";
+            if (!foundImdb && /^tt\d{6,9}$/i.test(String(iid))) foundImdb = String(iid);
+            const rawU = item.url || item.link || item.watch_url || "";
+            if (rawU) pushUrl(rawU);
+            else if (item.slug) pushUrl((isSeries ? "/series/" : "/watch/") + item.slug);
+          });
+        }
+      } catch (_) {
+        // Fallback if search returned HTML links
+        const hm = txt.match(/href=["']((?:https?:\/\/[^"']*hdplay4u[^"']*)?\/(?:watch|series|movie)\/[^"']+)["']/gi) || [];
+        hm.slice(0, 5).forEach(function(m) {
+          const sm = m.match(/href=["']([^"']+)["']/i);
+          if (sm) pushUrl(sm[1]);
+        });
+      }
+    }
+    return { imdb: foundImdb, urls: urls };
+  }
+
   async function findImdbId(title, isSeries) {
-    const q = cleanTitleForSearch(title);
-    if (q.length < 2) return "";
+    const variants = buildSearchVariants(title);
     const types = isSeries ? ["series", "movie"] : ["movie", "series"];
-    for (const mt of types) {
-      const u = "https://v3-cinemeta.strem.io/catalog/" + mt + "/top/search=" + encodeURIComponent(q) + ".json";
-      const r = await phoneGet(u, "", 5500);
-      if (r.ok && r.text) {
-        try {
-          const j = JSON.parse(r.text);
-          const metas = Array.isArray(j && j.metas) ? j.metas : [];
-          if (metas.length) {
-            const id = metas[0].imdb_id || metas[0].id || "";
-            if (/^tt\d{6,9}$/.test(id)) return id;
-          }
-        } catch (_) {}
+    for (const q of variants) {
+      for (const mt of types) {
+        const u = "https://v3-cinemeta.strem.io/catalog/" + mt + "/top/search=" + encodeURIComponent(q) + ".json";
+        const r = await phoneGet(u, "", 5000);
+        if (r.ok && r.text) {
+          try {
+            const j = JSON.parse(r.text);
+            const metas = Array.isArray(j && j.metas) ? j.metas : [];
+            if (metas.length) {
+              const id = metas[0].imdb_id || metas[0].id || "";
+              if (/^tt\d{6,9}$/.test(id)) return id;
+            }
+          } catch (_) {}
+        }
       }
     }
     return "";
@@ -179,19 +245,21 @@
   function streamCandScore(u) {
     const s = String(u || "").toLowerCase();
     if (/\.m3u8|master\.txt|playlist\.m3u8|index\.m3u8/.test(s)) return 1;
-    if (/\/hls\/|\/stream|\/play|\/api\/|embed|master/.test(s)) return 2;
+    if (/skip\.php|\/hls\/|\/stream|\/play|\/api\/|embed|master|video/.test(s)) return 2;
     if (/\.mp4(?:\?|$)/.test(s)) return 3;
+    if (/\/range\//.test(s)) return 9;
     return 5;
   }
 
   function isSkipAsset(u) {
-    return /\.(?:jpg|jpeg|png|webp|gif|svg|ico|css|js|woff2?|ttf|vtt|srt)(?:\?|$)/i.test(u)
+    return /\.(?:jpg|jpeg|png|webp|gif|svg|ico|css|js|woff2?|ttf|vtt|srt|zip|rar)(?:\?|$)/i.test(u)
       || /(?:youtube|youtu\.be|google|facebook|twitter|instagram|t\.me|telegram|whatsapp|tmdb\.org|imdb\.com|disqus)/i.test(u);
   }
 
-  // Verifies that a resolved stream URL is genuinely an #EXTM3U HLS playlist (or direct MP4) before showing Watch!
-  async function extractVerifiedStream(html, pageUrl, depth, visited) {
-    if (!html || depth > 3) return null;
+  // Extracts ALL verified playable HLS streams from hdplay4u page so player has multi-server auto-failover!
+  async function extractVerifiedStreams(html, pageUrl, depth, visited, outList) {
+    outList = outList || [];
+    if (!html || depth > 3 || outList.length >= 3) return outList;
     visited = visited || new Set();
 
     const cands = [];
@@ -238,71 +306,107 @@
       if (sm) addCand(sm[1]);
     }
 
-    // 4. JSON fields (m3u8_url, video_url, file, source, embed_url, link)
-    const jrx = /["'](?:m3u8_url|video_url|stream_url|file|source|hls|stream|embed_url|iframe)["']\s*:\s*["'](https?:\\?\/\\?\/[^"']+|\/[^"']+)["']/gi;
+    // 4. JSON fields
+    const jrx = /["'](?:embed_url|iframe|link|url)["']\s*:\s*["'](https?:\\?\/\\?\/[^"']+|\/[^"']+)["']/gi;
     let jm;
     while ((jm = jrx.exec(html)) !== null) {
-      addCand(jm[1]);
+      if (/m3u8|master|hls|embed|play|skip\.php|stream/i.test(jm[1])) addCand(jm[1]);
     }
 
     cands.sort(function(a, b) { return streamCandScore(a) - streamCandScore(b); });
 
-    // Probe top candidates cleanly to confirm #EXTM3U (or unwrap API/embed hop)
-    for (const u of cands.slice(0, 6)) {
+    for (const u of cands.slice(0, 10)) {
+      if (outList.length >= 3) break;
       visited.add(u);
       if (/\.mp4(?:\?|$)/i.test(u)) {
-        return { url: u, ref: pageUrl, isHls: false };
+        outList.push({ url: u, ref: pageUrl, isHls: false });
+        continue;
       }
-      const res = await phoneGet(u, pageUrl, 6500);
+      const res = await phoneGet(u, pageUrl, 6000);
       if (!res.ok || !res.text) {
-        // Retry once without referer in case CDN rejects page referer
-        const resNoRef = await phoneGet(u, "", 5500);
+        const resNoRef = await phoneGet(u, "", 5000);
         if (resNoRef.ok && resNoRef.text && resNoRef.text.indexOf("#EXTM3U") !== -1) {
-          return { url: resNoRef.finalUrl || u, ref: "", isHls: true };
+          outList.push({ url: resNoRef.finalUrl || u, ref: "", isHls: true });
         }
         continue;
       }
       const txt = res.text;
       const fUrl = res.finalUrl || u;
       if (txt.indexOf("#EXTM3U") !== -1) {
-        return { url: fUrl, ref: pageUrl, isHls: true };
+        outList.push({ url: fUrl, ref: pageUrl, isHls: true });
+        continue;
       }
       if (depth < 3 && (txt.indexOf("pa!~") !== -1 || txt.indexOf(".m3u8") !== -1 || txt.indexOf("master.txt") !== -1 || txt.indexOf("<iframe") !== -1 || txt.trim().indexOf("{") === 0)) {
-        const deep = await extractVerifiedStream(txt, fUrl, depth + 1, visited);
-        if (deep) return deep;
+        await extractVerifiedStreams(txt, fUrl, depth + 1, visited, outList);
       }
     }
-    return null;
+    return outList;
   }
 
   function parseSeriesEpisodesFromHtml(html, season) {
     const eps = [];
     const seen = new Set();
-    const rx = new RegExp("(?:s-0?" + season + "\\/ep-0?(\\d{1,3})|ep-0?(\\d{1,3})|episode\\s*0?(\\d{1,3}))", "gi");
-    let m;
-    while ((m = rx.exec(html)) !== null) {
-      const n = parseInt(m[1] || m[2] || m[3], 10);
-      if (n > 0 && n <= 50 && !seen.has(n)) {
-        seen.add(n);
-        eps.push(n);
+    const patterns = [
+      new RegExp("s-0?" + season + "\\/ep-0?(\\d{1,3})", "gi"),
+      /\/ep-0?(\d{1,3})\b/gi,
+      /data-ep(?:isode)?=["']0?(\d{1,3})["']/gi,
+      /["']episode(?:_number)?["']\s*:\s*["']?0?(\d{1,3})["']?/gi,
+      /\b(?:episode|ep)\s*[-:#]?\s*0?(\d{1,3})\b/gi
+    ];
+    for (const rx of patterns) {
+      let m;
+      while ((m = rx.exec(html)) !== null) {
+        const n = parseInt(m[1], 10);
+        if (n > 0 && n <= 60 && !seen.has(n)) {
+          seen.add(n);
+          eps.push(n);
+        }
       }
+      if (eps.length >= 2) break;
     }
     eps.sort(function(a, b) { return a - b; });
     return eps;
   }
 
-  async function resolveStream(imdb, title, season, episode) {
-    const isSeries = Boolean(season > 0 || /\b(?:season\s*\d+|s0?\d+|tvseries|nf\s*series|all\s*episodes)\b/i.test(title));
+  function detectIsSeriesTitle(title, seasonArg) {
+    return Boolean(
+      seasonArg > 0 ||
+      /\b(?:season\s*\d+|s0?\d+|tvseries|nf\s*series|disneyplus\s*series|web\s*series|all\s*episodes|episode\s*[-–—]?\s*\d+|\bseries\b)\b/i.test(title || "")
+    );
+  }
+
+  async function resolveStream(imdb, title, season, episode, pageHintUrl) {
+    const isSeries = detectIsSeriesTitle(title, season);
     const s = season > 0 ? season : (parseInt((title.match(/\b(?:season|s)\s*0?(\d{1,2})\b/i) || [])[1] || "1", 10) || 1);
     const e = episode > 0 ? episode : 1;
 
     let imdbId = (imdb || "").trim();
+    let directPageUrls = pageHintUrl ? [pageHintUrl] : [];
+
+    // Step 1: Search hdplay4u.tv/api/search.php directly FIRST (handles IMDb + VisionQuest / Vision Quest)
+    if (!pageHintUrl) {
+      const queries = [];
+      if (/^tt\d{6,9}$/i.test(imdbId)) queries.push(imdbId);
+      buildSearchVariants(title).forEach(function(v) { if (queries.indexOf(v) === -1) queries.push(v); });
+
+      for (const q of queries.slice(0, 3)) {
+        const sr = await searchHdplayDirect(q, isSeries);
+        if (sr.imdb && !/^tt\d{6,9}$/i.test(imdbId)) imdbId = sr.imdb;
+        if (sr.urls && sr.urls.length) {
+          directPageUrls = directPageUrls.concat(sr.urls);
+          break;
+        }
+      }
+    }
+
+    // Step 2: Cinemeta IMDb fallback if still no IMDb ID
     if (!/^tt\d{6,9}$/i.test(imdbId)) {
       imdbId = await findImdbId(title, isSeries);
     }
-    if (!imdbId) return { found: false };
 
-    const cacheKey = imdbId + (isSeries ? ("_s" + s + "_e" + e) : "_mv");
+    const cacheKey = (imdbId || cleanTitleForSearch(title).toLowerCase().replace(/[^a-z0-9]/g, "_").slice(0, 36))
+      + (isSeries ? ("_s" + s + "_e" + e) : "_mv");
+
     const localHit = stCacheGet(cacheKey);
     if (localHit && localHit.found && localHit.m3u8) return localHit;
 
@@ -314,35 +418,64 @@
 
     const si = String(s).padStart(2, "0");
     const ei = String(e).padStart(2, "0");
-    const cands = isSeries ? [
-      HP_BASE + "/series/" + imdbId + "/s-" + si + "/ep-" + ei,
-      HP_BASE + "/series/" + imdbId + "/s-" + s + "/ep-" + e,
-      HP_BASE + "/watch/" + imdbId + "/s-" + si + "/ep-" + ei,
-      HP_BASE + "/watch/" + imdbId + "?s=" + s + "&e=" + e
-    ] : [
-      HP_BASE + "/watch/" + imdbId,
-      HP_BASE + "/movie/" + imdbId
-    ];
+    const cands = [];
+    const seenC = new Set();
+    function addPage(u) {
+      if (u && !seenC.has(u)) { seenC.add(u); cands.push(u); }
+    }
+
+    // Build season/episode URLs from any matched hdplay4u search URLs first
+    directPageUrls.forEach(function(u) {
+      const cleanU = u.replace(/\/+$/, "");
+      if (isSeries) {
+        if (/\/ep-\d+$/i.test(cleanU)) {
+          addPage(cleanU.replace(/\/s-\d+\/ep-\d+$/i, "/s-" + si + "/ep-" + ei));
+        } else if (/\/series\//i.test(cleanU)) {
+          addPage(cleanU + "/s-" + si + "/ep-" + ei);
+          addPage(cleanU + "/s-" + s + "/ep-" + e);
+        }
+      }
+      addPage(cleanU);
+    });
+
+    if (/^tt\d{6,9}$/i.test(imdbId)) {
+      if (isSeries) {
+        addPage(HP_BASE + "/series/" + imdbId + "/s-" + si + "/ep-" + ei);
+        addPage(HP_BASE + "/series/" + imdbId + "/s-" + s + "/ep-" + e);
+        addPage(HP_BASE + "/watch/" + imdbId + "/s-" + si + "/ep-" + ei);
+        addPage(HP_BASE + "/watch/" + imdbId + "?s=" + s + "&e=" + e);
+      } else {
+        addPage(HP_BASE + "/watch/" + imdbId);
+        addPage(HP_BASE + "/movie/" + imdbId);
+      }
+    }
 
     let epsList = [];
-    for (const u of cands) {
+    let matchedBasePage = "";
+    for (const u of cands.slice(0, 6)) {
       const res = await phoneGet(u, HP_BASE + "/", 6500);
       if (!res.ok || !res.text) continue;
+      const fUrl = res.finalUrl || u;
       if (isSeries && !epsList.length) {
         epsList = parseSeriesEpisodesFromHtml(res.text, s);
       }
-      const found = await extractVerifiedStream(res.text, res.finalUrl || u, 0, new Set([res.finalUrl || u]));
-      if (found && found.url) {
+      const streams = await extractVerifiedStreams(res.text, fUrl, 0, new Set([fUrl]), []);
+      if (streams && streams.length) {
+        matchedBasePage = fUrl;
+        const primary = streams[0];
         const out = {
           found: true,
-          isDirectFile: !found.isHls,
+          source: "hdplay4u",
+          isDirectFile: !primary.isHls,
           imdb: imdbId,
+          basePage: matchedBasePage,
           isSeries: isSeries,
           season: s,
           episode: e,
           episodes: epsList.length ? epsList : (isSeries ? [1,2,3,4,5,6,7,8] : []),
-          m3u8: found.url,
-          ref: found.ref || u
+          m3u8: primary.url,
+          streamList: streams,
+          ref: primary.ref || fUrl
         };
         stCacheSet(cacheKey, out);
         stKvPut(cacheKey, out);
@@ -374,7 +507,6 @@
     return h > 0 ? (h + ":" + mm + ":" + ss) : (mm + ":" + ss);
   }
 
-  // Rewrites ANY #EXTM3U playlist in JS: sub-playlists stay raw https (handled by HoloPlaylistLoader), segments route via proxy!
   function rewriteM3u8InJs(text, baseUrl, ref, segBase) {
     const isMaster = /#EXT-X-STREAM-INF/i.test(text);
     const lines = text.split(/\r?\n/);
@@ -402,8 +534,6 @@
         }
       } else {
         const abs = toAbs(line);
-        // Master playlist lines point to sub-playlists -> keep raw abs so pLoader handles ANY extension!
-        // Media playlist lines point to video/audio segments -> route via seg proxy (strips fake image headers)!
         out.push(isMaster ? abs : wrapSeg(abs));
       }
     }
@@ -443,10 +573,17 @@
     closeStreamPlayer();
 
     const localProxyBase = (window.AndroidBridge && window.AndroidBridge.getProxyBase) ? window.AndroidBridge.getProxyBase() : "";
-    const isHls = !meta.isDirectFile;
+    const streamList = (Array.isArray(meta.streamList) && meta.streamList.length)
+      ? meta.streamList.slice()
+      : [{ url: meta.m3u8, ref: meta.ref || (HP_BASE + "/"), isHls: !meta.isDirectFile }];
+    let streamIdx = 0;
+
+    let isHls = Boolean(streamList[0].isHls);
+    let activeUrl = streamList[0].url;
+    let streamRef = streamList[0].ref || (HP_BASE + "/");
+
     const epTag = meta.isSeries ? (" • S" + meta.season + " EP " + meta.episode) : " • HD";
     const fullTitle = title + epTag;
-    const streamRef = meta.ref || (HP_BASE + "/");
 
     const ov = document.createElement("div");
     ov.id = "holoStreamModal";
@@ -511,7 +648,6 @@
     document.body.appendChild(ov);
 
     const stage = document.getElementById("holoStage");
-    // SYNCHRONOUSLY request Landscape Fullscreen right inside the Watch tap gesture!
     enterLandscapeFullscreen(stage);
 
     let enteredFs = false;
@@ -545,7 +681,7 @@
     const ccBtn = document.getElementById("holoCcBtn");
 
     let corsReady = Boolean(isHls);
-    let directUrls = (meta.fallbackUrls && meta.fallbackUrls.length) ? meta.fallbackUrls.slice() : [meta.m3u8];
+    let directUrls = (meta.fallbackUrls && meta.fallbackUrls.length) ? meta.fallbackUrls.slice() : [activeUrl];
     let directIdx = 0;
     let directTriedProxy = false;
 
@@ -576,7 +712,7 @@
       if (!corsReady) {
         vid.muted = false;
         vid.volume = 1.0;
-        showOsd("🔊 100% Max (Native APK needed for Direct Boost)");
+        showOsd("🔊 100% Max");
         setControls(true);
         return;
       }
@@ -599,7 +735,6 @@
       setControls(true);
     };
 
-    // Captions (CC) — Default OFF, user can turn ON anytime
     let ccTrackIdx = -1;
     function applyCaptionOff() {
       try {
@@ -662,9 +797,9 @@
     let mediaRecoveryCount = 0;
 
     function getExtPlayUrl() {
-      if (!isHls) return (directUrls[directIdx] || meta.m3u8);
+      if (!isHls) return (directUrls[directIdx] || activeUrl);
       const base = localProxyBase || ST_API;
-      return base + "/hls?u=" + encodeURIComponent(meta.m3u8) + "&ref=" + encodeURIComponent(streamRef);
+      return base + "/hls?u=" + encodeURIComponent(activeUrl) + "&ref=" + encodeURIComponent(streamRef);
     }
 
     function showOsd(text, pct) {
@@ -725,7 +860,7 @@
         useWorkerSeg = true;
         midBar.style.display = "flex";
         centerMsg.style.pointerEvents = "none";
-        centerMsg.innerHTML = '<div style="width:34px;height:34px;border:3px solid rgba(255,255,255,0.25);border-top-color:#fff;border-radius:50%;animation:sp 0.7s linear infinite;"></div><div style="color:#fff;font-size:12px;font-weight:700;">Retrying via Cloud Relay...</div>';
+        centerMsg.innerHTML = '<div style="width:34px;height:34px;border:3px solid rgba(255,255,255,0.25);border-top-color:#fff;border-radius:50%;animation:sp 0.7s linear infinite;"></div><div style="color:#fff;font-size:12px;font-weight:700;">Retrying via HD Relay...</div>';
         startHlsPlayback();
       };
     }
@@ -762,6 +897,7 @@
       showOsd("📐 " + fits[fitIdx].label);
       setControls(true);
     };
+
     let unlockHideTimer = null;
     function showUnlockBriefly() {
       unlockBtn.style.display = "block";
@@ -781,6 +917,7 @@
       setControls(true);
       showOsd("🔓 Unlocked");
     };
+
     document.getElementById("holoFsBtn").onclick = function() {
       if (document.fullscreenElement || document.webkitFullscreenElement) {
         if (document.exitFullscreen) document.exitFullscreen().catch(function(){});
@@ -804,7 +941,6 @@
       setControls(true);
     };
 
-    // Touch Gestures: Left Vertical Swipe = Brightness | Right Vertical Swipe = Volume | Double Tap = ±10s
     let tStartX = 0, tStartY = 0, tStartVal = 0, tMode = "", lastTapTime = 0, singleTapTimer = null;
     touchLayer.addEventListener("touchstart", function(e) {
       if (e.touches.length !== 1) return;
@@ -860,7 +996,15 @@
 
     touchLayer.addEventListener("touchend", function() {
       if (tMode) { tMode = ""; return; }
-      if (locked) { if (unlockBtn.style.display === "block") { clearTimeout(unlockHideTimer); unlockBtn.style.display = "none"; } else { showUnlockBriefly(); } return; }
+      if (locked) {
+        if (unlockBtn.style.display === "block") {
+          clearTimeout(unlockHideTimer);
+          unlockBtn.style.display = "none";
+        } else {
+          showUnlockBriefly();
+        }
+        return;
+      }
       const now = Date.now();
       const rect = stage.getBoundingClientRect();
       const relX = (tStartX - rect.left) / (rect.width || 1);
@@ -911,23 +1055,40 @@
         if (directTriedProxy && corsReady) {
           corsReady = false;
           vid.removeAttribute("crossorigin");
-          vid.src = directUrls[directIdx] || meta.m3u8;
+          vid.src = directUrls[directIdx] || activeUrl;
           vid.play().catch(function(){});
           return;
         }
         if (directIdx + 1 < directUrls.length) {
           directIdx++;
           directTriedProxy = false;
-          showOsd("↻ Trying compatible quality...");
+          showOsd("↻ Trying next server...");
           startHlsPlayback();
           return;
         }
       }
+      if (tryNextServer()) return;
       const code = vid.error ? ("media_err_" + vid.error.code) : "video_err";
       showCodecFallback(code);
     });
 
-    // Custom Hls.js Playlist Loader: fetches ANY playlist extension on phone & rewrites cleanly!
+    function tryNextServer() {
+      if (streamIdx + 1 < streamList.length) {
+        streamIdx++;
+        const nxt = streamList[streamIdx];
+        isHls = Boolean(nxt.isHls);
+        activeUrl = nxt.url;
+        streamRef = nxt.ref || (HP_BASE + "/");
+        useWorkerSeg = !localProxyBase;
+        mediaRecoveryCount = 0;
+        const lt = document.getElementById("holoLoadTxt");
+        if (lt) lt.textContent = "Auto-switching to Server " + (streamIdx + 1) + "...";
+        startHlsPlayback();
+        return true;
+      }
+      return false;
+    }
+
     function makePlaylistLoader(segBase) {
       return function HoloPlaylistLoader() {
         this.aborted = false;
@@ -952,7 +1113,6 @@
               }
             }
 
-            // Last fallback: Dedicated Stream Worker /raw_playlist
             if (!text || text.indexOf("#EXTM3U") === -1) {
               try {
                 const wr = await fetch(ST_API + "/raw_hls?u=" + encodeURIComponent(url) + "&ref=" + encodeURIComponent(streamRef));
@@ -991,7 +1151,7 @@
       if (hlsInst) { try { hlsInst.destroy(); } catch (_) {} hlsInst = null; }
 
       if (!isHls) {
-        const curU = directUrls[directIdx] || meta.m3u8;
+        const curU = directUrls[directIdx] || activeUrl;
         if (localProxyBase && !directTriedProxy) {
           directTriedProxy = true;
           corsReady = true;
@@ -1006,6 +1166,8 @@
         return;
       }
 
+      corsReady = true;
+      vid.crossOrigin = "anonymous";
       const hasHls = await loadHlsScript();
       if (hasHls && window.Hls && window.Hls.isSupported()) {
         const segBase = useWorkerSeg ? ST_API : localProxyBase;
@@ -1016,7 +1178,7 @@
           manifestLoadingTimeOut: 15000,
           pLoader: makePlaylistLoader(segBase)
         });
-        hlsInst.loadSource(meta.m3u8);
+        hlsInst.loadSource(activeUrl);
         hlsInst.attachMedia(vid);
 
         hlsInst.on(window.Hls.Events.MANIFEST_PARSED, function(_, data) {
@@ -1053,7 +1215,6 @@
 
         hlsInst.on(window.Hls.Events.ERROR, function(_, err) {
           if (!err || !err.fatal) return;
-          // Auto-switch from 127.0.0.1 to Dedicated Stream Worker /seg if local proxy hits network error!
           if (err.type === window.Hls.ErrorTypes.NETWORK_ERROR && !useWorkerSeg) {
             useWorkerSeg = true;
             const lt = document.getElementById("holoLoadTxt");
@@ -1066,6 +1227,7 @@
             hlsInst.recoverMediaError();
             return;
           }
+          if (tryNextServer()) return;
           showCodecFallback((err.type || "") + ":" + (err.details || "fatal"));
         });
         return;
@@ -1078,20 +1240,45 @@
     startHlsPlayback();
   }
 
-  function findAllPlayableDirectFallbacks() {
+  // Extract per-episode verified direct video links ONLY (for series like Dark that list EP 1, EP 2... on the page)
+  function findDirectEpisodesOnPage() {
+    const cards = Array.from(document.querySelectorAll("#dlSection .q-card"));
+    const epMap = {};
+    for (const card of cards) {
+      const pill = card.querySelector(".q-pill");
+      const pillTxt = pill ? (pill.textContent || "").trim() : "";
+      const mEp = pillTxt.match(/^EP\s*0?(\d{1,3})$/i);
+      if (!mEp) continue;
+      const epNum = parseInt(mEp[1], 10);
+      const btns = Array.from(card.querySelectorAll(".dl-btn"));
+      const urls = [];
+      for (const b of btns) {
+        if (/zip/i.test(b.textContent || "")) continue;
+        const oc = b.getAttribute("onclick") || "";
+        const um = oc.match(/openExternal\(['"](https?:\/\/[^'"]+)['"]\)/);
+        if (um && !/\.zip(?:\?|$)|storage\.googleapis\.com/i.test(um[1])) urls.push(um[1]);
+      }
+      if (urls.length) epMap[epNum] = urls;
+    }
+    const nums = Object.keys(epMap).map(Number).sort(function(a, b) { return a - b; });
+    return { nums: nums, map: epMap };
+  }
+
+  // Extract single-movie verified direct video links ONLY (NEVER picks season .zip packs!)
+  function findAllPlayableMovieFallbacks(isSeries) {
+    if (isSeries) return [];
     const cards = Array.from(document.querySelectorAll("#dlSection .q-card"));
     const cands = [];
     const seen = new Set();
     for (const card of cards) {
       const cardTxt = (card.textContent || "").toLowerCase();
-      if (/\b(?:zip|pack|batch|complete)\b/.test(cardTxt)) continue;
+      if (/\b(?:zip|pack|batch|complete|all\s*episodes)\b/.test(cardTxt)) continue;
       const isHevc = /\b(?:hevc|x265|10bit|4k|2160p)\b/.test(cardTxt);
       const isX264 = /\bx264\b/.test(cardTxt);
-      const is480or720 = /\b(?:480p|720p|ep\s*1)\b/.test(cardTxt);
+      const is480or720 = /\b(?:480p|720p)\b/.test(cardTxt);
       const btns = Array.from(card.querySelectorAll(".dl-btn"));
       for (const b of btns) {
-        const bTxt = (b.textContent || "").toLowerCase();
-        if (/zip/.test(bTxt)) continue;
+        if (/zip/i.test(b.textContent || "")) continue;
         const oc = b.getAttribute("onclick") || "";
         const m = oc.match(/openExternal\(['"](https?:\/\/[^'"]+)['"]\)/);
         if (!m) continue;
@@ -1105,52 +1292,102 @@
     cands.sort(function(a, b) { return a.score - b.score; });
     return cands.map(function(c) { return c.url; });
   }
-  function findPlayableDirectFallback() {
-    const all = findAllPlayableDirectFallbacks();
-    return all.length ? all[0] : "";
+
+  function renderDirectSeriesCard(slot, epData, season, selectedEp, title) {
+    const ep = epData.map[selectedEp] ? selectedEp : epData.nums[0];
+    const urls = epData.map[ep] || [];
+    const fbMeta = {
+      found: true,
+      source: "direct-ep",
+      isDirectFile: true,
+      isSeries: true,
+      season: season,
+      episode: ep,
+      episodes: epData.nums,
+      m3u8: urls[0],
+      fallbackUrls: urls,
+      ref: ""
+    };
+    activeStreamMeta = fbMeta;
+
+    const epBar = '<div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:8px;margin-bottom:8px;">' +
+      epData.nums.slice(0, 30).map(function(n) {
+        const act = n === ep;
+        return '<button data-dep="' + n + '" style="flex-shrink:0;border:1px solid ' + (act ? '#0f172a' : '#cbd5e1') + ';background:' + (act ? '#0f172a' : '#fff') + ';color:' + (act ? '#fff' : '#0f172a') + ';border-radius:8px;padding:5px 10px;font-size:12px;font-weight:800;">EP ' + n + '</button>';
+      }).join("") + '</div>';
+
+    slot.innerHTML =
+      '<div style="margin-bottom:14px;padding:12px;border-radius:14px;background:#ffffff;border:1.5px solid #0f172a;box-shadow:0 2px 6px rgba(15,23,42,0.05);">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">' +
+          '<span style="font-weight:800;font-size:13px;color:#0f172a;">🎬 Online Watch Ready</span>' +
+          '<span style="font-size:10px;font-weight:800;padding:2px 8px;border-radius:99px;background:#ecfdf5;color:#047857;">DIRECT EP STREAM</span>' +
+        '</div>' +
+        epBar +
+        '<button id="holoWatchNowBtn" style="width:100%;border:none;border-radius:10px;padding:11px;background:#0f172a;color:#fff;font-weight:800;font-size:13px;cursor:pointer;">▶ Watch S' + season + ' EP ' + ep + ' Online</button>' +
+      '</div>';
+
+    document.getElementById("holoWatchNowBtn").onclick = function() {
+      openStreamPlayer(activeStreamMeta, title);
+    };
+    slot.querySelectorAll("button[data-dep]").forEach(function(b) {
+      b.onclick = function() {
+        renderDirectSeriesCard(slot, epData, season, parseInt(b.getAttribute("data-dep"), 10), title);
+      };
+    });
   }
 
-  function renderStreamCard(slot, meta, title) {
+  function renderStreamCard(slot, meta, title, waitRetryDone) {
     activeStreamMeta = meta;
+    const isSeries = Boolean((meta && meta.isSeries) || detectIsSeriesTitle(title, 0));
+    const season = (meta && meta.season) || (parseInt((title.match(/\b(?:season|s)\s*0?(\d{1,2})\b/i) || [])[1] || "1", 10) || 1);
+
     if (!meta || !meta.found) {
-      const fallbackDirect = findPlayableDirectFallback();
-      if (fallbackDirect) {
-        const fbMeta = { found: true, isDirectFile: true, isSeries: false, m3u8: fallbackDirect, fallbackUrls: findAllPlayableDirectFallbacks(), ref: "" };
-        activeStreamMeta = fbMeta;
-        slot.innerHTML =
-          '<div style="margin-bottom:14px;padding:12px;border-radius:14px;background:#ffffff;border:1.5px solid #0f172a;box-shadow:0 2px 6px rgba(15,23,42,0.05);">' +
-            '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">' +
-              '<span style="font-weight:800;font-size:13px;color:#0f172a;">🎬 Direct HD Stream Ready</span>' +
-              '<span style="font-size:10px;font-weight:800;padding:2px 8px;border-radius:99px;background:#ecfdf5;color:#047857;">DIRECT PLAY</span>' +
-            '</div>' +
-            '<button id="holoWatchNowBtn" style="width:100%;border:none;border-radius:10px;padding:11px;background:#0f172a;color:#fff;font-weight:800;font-size:13px;cursor:pointer;">▶ Watch Direct HD Stream</button>' +
-          '</div>';
-        document.getElementById("holoWatchNowBtn").onclick = function() {
-          openStreamPlayer(activeStreamMeta, title);
-        };
-        return;
+      // 1. For Series: build EP 1 | EP 2 | ... card ONLY from real per-episode links (NEVER from .zip season packs!)
+      if (isSeries) {
+        const epData = findDirectEpisodesOnPage();
+        if (epData.nums.length > 0) {
+          renderDirectSeriesCard(slot, epData, season, epData.nums[0], title);
+          return;
+        }
+      } else {
+        // 2. For Single Movies: safe non-zip direct movie fallback
+        const mvUrls = findAllPlayableMovieFallbacks(false);
+        if (mvUrls.length > 0) {
+          const fbMeta = { found: true, isDirectFile: true, isSeries: false, m3u8: mvUrls[0], fallbackUrls: mvUrls, ref: "" };
+          activeStreamMeta = fbMeta;
+          slot.innerHTML =
+            '<div style="margin-bottom:14px;padding:12px;border-radius:14px;background:#ffffff;border:1.5px solid #0f172a;box-shadow:0 2px 6px rgba(15,23,42,0.05);">' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">' +
+                '<span style="font-weight:800;font-size:13px;color:#0f172a;">🎬 Direct HD Stream Ready</span>' +
+                '<span style="font-size:10px;font-weight:800;padding:2px 8px;border-radius:99px;background:#ecfdf5;color:#047857;">DIRECT PLAY</span>' +
+              '</div>' +
+              '<button id="holoWatchNowBtn" style="width:100%;border:none;border-radius:10px;padding:11px;background:#0f172a;color:#fff;font-weight:800;font-size:13px;cursor:pointer;">▶ Watch Direct HD Stream</button>' +
+            '</div>';
+          document.getElementById("holoWatchNowBtn").onclick = function() {
+            openStreamPlayer(activeStreamMeta, title);
+          };
+          return;
+        }
       }
 
       slot.innerHTML =
         '<div style="margin-bottom:14px;padding:10px 12px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;font-size:12px;color:#64748b;font-weight:700;">' +
-          '<span>🎬 Online Stream</span><span id="holoStFallbackTxt">Checking direct stream...</span>' +
+          '<span>🎬 Online Stream</span><span id="holoStFallbackTxt">' + (waitRetryDone ? (isSeries ? 'Season Pack Download Below' : 'Direct Download Only') : 'Checking streams...') + '</span>' +
         '</div>';
-      setTimeout(function() {
-        const lateDirect = findPlayableDirectFallback();
-        if (lateDirect && document.body.contains(slot)) {
-          renderStreamCard(slot, { found: true, isDirectFile: true, isSeries: false, m3u8: lateDirect, fallbackUrls: findAllPlayableDirectFallbacks(), ref: "" }, title);
-        } else {
-          const ft = document.getElementById("holoStFallbackTxt");
-          if (ft) ft.textContent = "Direct Download Only";
-        }
-      }, 2800);
+
+      if (!waitRetryDone) {
+        setTimeout(function() {
+          if (document.body.contains(slot)) renderStreamCard(slot, meta, title, true);
+        }, 3000);
+      }
       return;
     }
 
     let epBar = "";
-    if (meta.isSeries && Array.isArray(meta.episodes) && meta.episodes.length) {
+    if (meta.isSeries) {
+      const eps = (Array.isArray(meta.episodes) && meta.episodes.length) ? meta.episodes : [1,2,3,4,5,6,7,8];
       epBar = '<div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:8px;margin-bottom:8px;">' +
-        meta.episodes.slice(0, 20).map(function(ep) {
+        eps.slice(0, 30).map(function(ep) {
           const act = ep === meta.episode;
           return '<button data-ep="' + ep + '" style="flex-shrink:0;border:1px solid ' + (act ? '#0f172a' : '#cbd5e1') + ';background:' + (act ? '#0f172a' : '#fff') + ';color:' + (act ? '#fff' : '#0f172a') + ';border-radius:8px;padding:5px 10px;font-size:12px;font-weight:800;">EP ' + ep + '</button>';
         }).join("") + '</div>';
@@ -1175,8 +1412,15 @@
       b.onclick = async function() {
         const epNum = parseInt(b.getAttribute("data-ep"), 10);
         slot.innerHTML = '<div style="margin-bottom:14px;padding:11px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;text-align:center;font-size:12px;font-weight:700;color:#64748b;">Loading S' + meta.season + ' EP ' + epNum + ' stream...</div>';
-        const nextMeta = await resolveStream(meta.imdb, title, meta.season, epNum);
-        renderStreamCard(slot, nextMeta, title);
+        const nextMeta = await resolveStream(meta.imdb, title, meta.season, epNum, meta.basePage || "");
+        if (!document.body.contains(slot)) return;
+        if (!nextMeta.found) {
+          // Keep episode list visible if a specific episode isn't uploaded yet
+          const fallbackMeta = Object.assign({}, meta, { episode: epNum });
+          renderStreamCard(slot, fallbackMeta, title, true);
+          return;
+        }
+        renderStreamCard(slot, nextMeta, title, true);
       };
     });
   }
@@ -1188,11 +1432,11 @@
     const title = slot.getAttribute("data-title") || "HOLO TV";
     slot.innerHTML =
       '<div style="margin-bottom:14px;padding:10px 12px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;font-size:12px;color:#64748b;font-weight:700;">' +
-        '<span>🎬 Checking Online Stream...</span><span>HD</span>' +
+        '<span>🎬 Finding HD Stream & Episodes...</span><span>HD</span>' +
       '</div>';
-    const meta = await resolveStream(imdb, title, 0, 0);
+    const meta = await resolveStream(imdb, title, 0, 0, "");
     if (!document.body.contains(slot)) return;
-    renderStreamCard(slot, meta, title);
+    renderStreamCard(slot, meta, title, false);
   }
 
   const obs = new MutationObserver(function() {
