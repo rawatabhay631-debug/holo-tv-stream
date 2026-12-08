@@ -1,7 +1,14 @@
-/* HOLO_STREAM_V=3.0 */
+/* HOLO_STREAM_V=3.1 */
 (function(){
-  if (window.__HOLO_STREAM_V3__) return;
-  window.__HOLO_STREAM_V3__ = true;
+  if (window.__HOLO_STREAM_V31__) return;
+  window.__HOLO_STREAM_V31__ = true;
+
+  // Clear older v3.0 stream cache once
+  try {
+    Object.keys(localStorage).forEach(function(k) {
+      if (/^holo_st[123]?_/.test(k)) localStorage.removeItem(k);
+    });
+  } catch (_) {}
 
   const ST_API = "https://holo-stream.holost-rawatabhay631-deb.workers.dev";
   const HP_BASE = "https://hdplay4u.tv";
@@ -11,6 +18,15 @@
 
   const stPending = {};
   let stSeq = 0;
+
+  // Preload hls.js immediately so Watch click stays synchronous (allows instant Landscape Fullscreen!)
+  (function preloadHls() {
+    if (window.Hls) return;
+    const sc = document.createElement("script");
+    sc.src = "https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js";
+    sc.async = true;
+    document.head.appendChild(sc);
+  })();
 
   function installCallbackHook() {
     const cur = window.__mb3NativeCb;
@@ -57,7 +73,6 @@
       .trim();
   }
 
-  // Exact byte-for-byte port of hdplay_engine.py unseal(val, key="pa4u-stream-seal-v1")
   function unsealPa4u(val, key) {
     if (!val || typeof val !== "string") return "";
     val = val.trim();
@@ -92,7 +107,7 @@
           delete stPending[id];
           resolve({ ok: false, status: 408, finalUrl: url, text: "" });
         }
-      }, ms || 7500);
+      }, ms || 8000);
       stPending[id] = function(res) {
         clearTimeout(timer);
         resolve(res);
@@ -103,14 +118,14 @@
 
   function stCacheGet(k) {
     try {
-      const v = JSON.parse(localStorage.getItem("holo_st3_" + k) || "null");
+      const v = JSON.parse(localStorage.getItem("holo_st31_" + k) || "null");
       if (v && (Date.now() - v.t) < 1200000) return v.d;
     } catch (_) {}
     return null;
   }
 
   function stCacheSet(k, d) {
-    try { localStorage.setItem("holo_st3_" + k, JSON.stringify({ t: Date.now(), d: d })); } catch (_) {}
+    try { localStorage.setItem("holo_st31_" + k, JSON.stringify({ t: Date.now(), d: d })); } catch (_) {}
   }
 
   async function stKvGet(key) {
@@ -158,65 +173,86 @@
     return "";
   }
 
-  function isPlayableUrl(u) {
-    if (!u || !/^https?:\/\//i.test(u)) return false;
-    if (/\.m3u8|master\.txt|playlist\.m3u8|index\.m3u8|chunklist|\/hls\/|\.mp4(?:\?|$)/i.test(u)) return true;
-    return false;
+  function streamCandScore(u) {
+    const s = String(u || "").toLowerCase();
+    if (/\.m3u8|master\.txt|playlist\.m3u8|index\.m3u8/.test(s)) return 1;
+    if (/\/hls\/|\/stream|\/play|\/api\/|embed|master/.test(s)) return 2;
+    if (/\.mp4(?:\?|$)/.test(s)) return 3;
+    return 5;
   }
 
-  async function extractStreamFromDoc(html, pageUrl, depth) {
-    if (!html || depth > 2) return null;
+  function isSkipAsset(u) {
+    return /\.(?:jpg|jpeg|png|webp|gif|svg|ico|css|js|woff2?|ttf|vtt|srt)(?:\?|$)/i.test(u)
+      || /(?:youtube|youtu\.be|google|facebook|twitter|instagram|t\.me|telegram|whatsapp|tmdb\.org|imdb\.com|disqus)/i.test(u);
+  }
 
-    // 1. Scan & unseal ALL "pa!~..." sealed tokens from hdplay4u.tv HTML/JSON/scripts
+  // Verifies that a resolved stream URL is genuinely an #EXTM3U HLS playlist (or direct MP4) before showing Watch!
+  async function extractVerifiedStream(html, pageUrl, depth, visited) {
+    if (!html || depth > 3) return null;
+    visited = visited || new Set();
+
+    const cands = [];
+    const seenLocal = new Set();
+    function addCand(u) {
+      if (!u || typeof u !== "string") return;
+      u = u.replace(/\\\//g, "/").replace(/&amp;/g, "&").trim();
+      if (u.indexOf("/") === 0) {
+        try { u = new URL(u, pageUrl).href; } catch (_) {}
+      }
+      if (!/^https?:\/\//i.test(u) || isSkipAsset(u) || visited.has(u) || seenLocal.has(u)) return;
+      seenLocal.add(u);
+      cands.push(u);
+    }
+
+    // 1. Unseal ALL pa!~ tokens
     const sealed = html.match(/pa!~[A-Za-z0-9_=-]{8,}/g) || [];
-    const nextHops = [];
-    const seenHop = new Set();
-
     for (const tok of sealed) {
       const dec = unsealPa4u(tok, SEAL_KEY);
-      if (!dec || !/^https?:\/\//i.test(dec)) continue;
-      if (isPlayableUrl(dec)) {
-        return { url: dec, ref: pageUrl };
-      }
-      if (!seenHop.has(dec) && dec !== pageUrl && !/\.(?:jpg|jpeg|png|webp|css|js|svg|ico)(?:\?|$)/i.test(dec)) {
-        seenHop.add(dec);
-        nextHops.push(dec);
-      }
+      if (dec) addCand(dec);
     }
 
-    // 2. Direct unsealed m3u8 / master.txt URLs in HTML
-    const m1 = html.match(/https?:\/\/[^\s"'<>\\]+?(?:\.m3u8|master\.txt|playlist\.m3u8|index\.m3u8)[^\s"'<>\\]*/i);
-    if (m1) {
-      return { url: m1[0].replace(/\\\//g, "/").replace(/&amp;/g, "&"), ref: pageUrl };
-    }
+    // 2. Direct m3u8 / master.txt links
+    const m3s = html.match(/https?:\/\/[^\s"'<>\\]+?(?:\.m3u8|master\.txt|playlist\.m3u8|index\.m3u8)[^\s"'<>\\]*/gi) || [];
+    m3s.forEach(addCand);
 
-    // 3. Embedded iframe or player API endpoints
+    // 3. Iframes
     const ifrs = html.match(/<iframe[^>]+src=["'](https?:\/\/[^"']+)["']/gi) || [];
     for (const tag of ifrs) {
       const sm = tag.match(/src=["'](https?:\/\/[^"']+)["']/i);
-      if (sm && !/youtube|google|facebook|twitter|ads|disqus/i.test(sm[1]) && !seenHop.has(sm[1])) {
-        seenHop.add(sm[1]);
-        nextHops.push(sm[1]);
+      if (sm) addCand(sm[1]);
+    }
+
+    // 4. JSON fields (m3u8_url, video_url, file, source, embed_url, link)
+    const jrx = /["'](?:m3u8_url|video_url|stream_url|file|source|hls|stream|embed_url|iframe)["']\s*:\s*["'](https?:\\?\/\\?\/[^"']+|\/[^"']+)["']/gi;
+    let jm;
+    while ((jm = jrx.exec(html)) !== null) {
+      addCand(jm[1]);
+    }
+
+    cands.sort(function(a, b) { return streamCandScore(a) - streamCandScore(b); });
+
+    // Probe top candidates cleanly to confirm #EXTM3U (or unwrap API/embed hop)
+    for (const u of cands.slice(0, 6)) {
+      visited.add(u);
+      if (/\.mp4(?:\?|$)/i.test(u)) {
+        return { url: u, ref: pageUrl, isHls: false };
       }
-    }
-
-    // 4. Plain JSON sources/file/stream URLs
-    const jm = html.match(/["'](?:m3u8_url|video_url|file|source|hls|stream|embed_url)["']\s*:\s*["'](https?:\\?\/\\?\/[^"']+)["']/i);
-    if (jm) {
-      const ju = jm[1].replace(/\\\//g, "/").replace(/&amp;/g, "&");
-      if (isPlayableUrl(ju)) return { url: ju, ref: pageUrl };
-      if (!seenHop.has(ju) && ju !== pageUrl) { seenHop.add(ju); nextHops.push(ju); }
-    }
-
-    // Follow up to 3 unsealed player/embed/API hops
-    if (depth < 2 && nextHops.length) {
-      for (const hopUrl of nextHops.slice(0, 3)) {
-        const r2 = await phoneGet(hopUrl, pageUrl, 6000);
-        if (!r2.ok || !r2.text) continue;
-        if (r2.text.indexOf("#EXTM3U") !== -1) {
-          return { url: r2.finalUrl || hopUrl, ref: pageUrl };
+      const res = await phoneGet(u, pageUrl, 6500);
+      if (!res.ok || !res.text) {
+        // Retry once without referer in case CDN rejects page referer
+        const resNoRef = await phoneGet(u, "", 5500);
+        if (resNoRef.ok && resNoRef.text && resNoRef.text.indexOf("#EXTM3U") !== -1) {
+          return { url: resNoRef.finalUrl || u, ref: "", isHls: true };
         }
-        const deep = await extractStreamFromDoc(r2.text, r2.finalUrl || hopUrl, depth + 1);
+        continue;
+      }
+      const txt = res.text;
+      const fUrl = res.finalUrl || u;
+      if (txt.indexOf("#EXTM3U") !== -1) {
+        return { url: fUrl, ref: pageUrl, isHls: true };
+      }
+      if (depth < 3 && (txt.indexOf("pa!~") !== -1 || txt.indexOf(".m3u8") !== -1 || txt.indexOf("master.txt") !== -1 || txt.indexOf("<iframe") !== -1 || txt.trim().indexOf("{") === 0)) {
+        const deep = await extractVerifiedStream(txt, fUrl, depth + 1, visited);
         if (deep) return deep;
       }
     }
@@ -279,11 +315,11 @@
       if (isSeries && !epsList.length) {
         epsList = parseSeriesEpisodesFromHtml(res.text, s);
       }
-      const found = await extractStreamFromDoc(res.text, res.finalUrl || u, 0);
+      const found = await extractVerifiedStream(res.text, res.finalUrl || u, 0, new Set([res.finalUrl || u]));
       if (found && found.url) {
         const out = {
           found: true,
-          isDirectFile: !/\.m3u8|master\.txt|playlist|chunklist|\/hls\//i.test(found.url),
+          isDirectFile: !found.isHls,
           imdb: imdbId,
           isSeries: isSeries,
           season: s,
@@ -322,9 +358,53 @@
     return h > 0 ? (h + ":" + mm + ":" + ss) : (mm + ":" + ss);
   }
 
+  // Rewrites ANY #EXTM3U playlist in JS: sub-playlists stay raw https (handled by HoloPlaylistLoader), segments route via proxy!
+  function rewriteM3u8InJs(text, baseUrl, ref, segBase) {
+    const isMaster = /#EXT-X-STREAM-INF/i.test(text);
+    const lines = text.split(/\r?\n/);
+    const out = [];
+
+    function toAbs(rel) {
+      try { return new URL(rel, baseUrl).href; } catch (_) { return rel; }
+    }
+    function wrapSeg(absUrl) {
+      return segBase + "/seg?u=" + encodeURIComponent(absUrl) + "&ref=" + encodeURIComponent(ref || "");
+    }
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (!line) { out.push(""); continue; }
+      if (line.indexOf("#") === 0) {
+        if (line.indexOf('URI="') !== -1) {
+          const isKeyOrMap = /^#EXT-X-(?:KEY|MAP)/i.test(line);
+          out.push(line.replace(/URI="([^"]+)"/g, function(_, u) {
+            const abs = toAbs(u);
+            return 'URI="' + (isKeyOrMap ? wrapSeg(abs) : abs) + '"';
+          }));
+        } else {
+          out.push(line);
+        }
+      } else {
+        const abs = toAbs(line);
+        // Master playlist lines point to sub-playlists -> keep raw abs so pLoader handles ANY extension!
+        // Media playlist lines point to video/audio segments -> route via seg proxy (strips fake image headers)!
+        out.push(isMaster ? abs : wrapSeg(abs));
+      }
+    }
+    return out.join("\n");
+  }
+
+  let fsListener = null;
+
   function closeStreamPlayer() {
     try {
+      if (fsListener) {
+        document.removeEventListener("fullscreenchange", fsListener);
+        document.removeEventListener("webkitfullscreenchange", fsListener);
+        fsListener = null;
+      }
       if (document.fullscreenElement) document.exitFullscreen().catch(function(){});
+      else if (document.webkitFullscreenElement && document.webkitExitFullscreen) document.webkitExitFullscreen();
       if (hlsInst) { hlsInst.destroy(); hlsInst = null; }
       const v = document.getElementById("holoStreamVid");
       if (v) { v.pause(); v.removeAttribute("src"); v.load(); }
@@ -333,17 +413,24 @@
     } catch (_) {}
   }
 
-  // ---- MX-STYLE CUSTOM IN-APP PLAYER (Volume Swipe, Brightness Swipe, Double-Tap Seek, Speed, Audio/Quality, Lock, Landscape) ----
-  async function openStreamPlayer(meta, title) {
-    closeStreamPlayer();
-    const proxyBase = (window.AndroidBridge && window.AndroidBridge.getProxyBase) ? window.AndroidBridge.getProxyBase() : "";
-    const isHls = !meta.isDirectFile && (/\.m3u8|master\.txt|playlist|chunklist|\/hls\//i.test(meta.m3u8));
-    const playUrl = (isHls && proxyBase)
-      ? (proxyBase + "/hls?u=" + encodeURIComponent(meta.m3u8) + "&ref=" + encodeURIComponent(meta.ref || (HP_BASE + "/")))
-      : meta.m3u8;
+  function enterLandscapeFullscreen(stageEl) {
+    try {
+      if (stageEl.requestFullscreen) stageEl.requestFullscreen().catch(function(){});
+      else if (stageEl.webkitRequestFullscreen) stageEl.webkitRequestFullscreen();
+      if (screen.orientation && screen.orientation.lock) {
+        screen.orientation.lock("landscape").catch(function(){});
+      }
+    } catch (_) {}
+  }
 
+  function openStreamPlayer(meta, title) {
+    closeStreamPlayer();
+
+    const localProxyBase = (window.AndroidBridge && window.AndroidBridge.getProxyBase) ? window.AndroidBridge.getProxyBase() : "";
+    const isHls = !meta.isDirectFile;
     const epTag = meta.isSeries ? (" • S" + meta.season + " EP " + meta.episode) : " • HD";
     const fullTitle = title + epTag;
+    const streamRef = meta.ref || (HP_BASE + "/");
 
     const ov = document.createElement("div");
     ov.id = "holoStreamModal";
@@ -355,22 +442,18 @@
         '<div id="holoDimmer" style="position:absolute;inset:0;background:#000;opacity:0;pointer-events:none;z-index:2;"></div>' +
         '<div id="holoTouchLayer" style="position:absolute;inset:0;z-index:3;touch-action:none;"></div>' +
 
-        // Center Loading Spinner / Error Box
         '<div id="holoCenterMsg" style="position:absolute;z-index:6;pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:10px;padding:16px;text-align:center;">' +
           '<div style="width:34px;height:34px;border:3px solid rgba(255,255,255,0.25);border-top-color:#fff;border-radius:50%;animation:sp 0.7s linear infinite;"></div>' +
-          '<div style="color:#fff;font-size:12px;font-weight:700;text-shadow:0 1px 4px #000;">Loading HD Stream...</div>' +
+          '<div id="holoLoadTxt" style="color:#fff;font-size:12px;font-weight:700;text-shadow:0 1px 4px #000;">Starting HD Stream...</div>' +
         '</div>' +
 
-        // Brightness / Volume / Seek OSD Pill
         '<div id="holoOsd" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:7;pointer-events:none;background:rgba(15,23,42,0.85);color:#fff;padding:10px 16px;border-radius:12px;font-weight:800;font-size:14px;display:none;min-width:140px;text-align:center;backdrop-filter:blur(6px);">' +
           '<div id="holoOsdTxt">🔊 100%</div>' +
           '<div id="holoOsdBarWrap" style="margin-top:6px;height:5px;background:rgba(255,255,255,0.25);border-radius:99px;overflow:hidden;"><div id="holoOsdBar" style="height:100%;width:100%;background:#22c55e;"></div></div>' +
         '</div>' +
 
-        // Floating Unlock Button (shown only when locked)
         '<button id="holoUnlockBtn" style="position:absolute;top:16px;left:16px;z-index:9;display:none;background:rgba(15,23,42,0.8);color:#fff;border:1px solid rgba(255,255,255,0.35);border-radius:10px;padding:8px 13px;font-weight:800;font-size:12px;">🔓 Unlock</button>' +
 
-        // Top Bar
         '<div id="holoTopBar" style="position:absolute;top:0;left:0;right:0;z-index:8;padding:10px 12px;background:linear-gradient(180deg,rgba(0,0,0,0.82),transparent);display:flex;align-items:center;justify-content:space-between;gap:8px;transition:opacity 0.2s;">' +
           '<div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
             '<button id="holoStClose" style="background:rgba(255,255,255,0.16);color:#fff;border:none;border-radius:8px;padding:6px 11px;font-weight:800;font-size:13px;">←</button>' +
@@ -383,14 +466,12 @@
           '</div>' +
         '</div>' +
 
-        // Center Transport Buttons (Rewind / Play-Pause / Forward)
         '<div id="holoMidBar" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:8;display:flex;align-items:center;gap:26px;transition:opacity 0.2s;">' +
           '<button id="holoRwBtn" style="background:rgba(0,0,0,0.55);color:#fff;border:1px solid rgba(255,255,255,0.25);border-radius:50%;width:46px;height:46px;font-weight:800;font-size:13px;">-10s</button>' +
           '<button id="holoPlayBtn" style="background:rgba(0,0,0,0.68);color:#fff;border:2px solid #fff;border-radius:50%;width:58px;height:58px;font-weight:800;font-size:22px;">❚❚</button>' +
           '<button id="holoFwBtn" style="background:rgba(0,0,0,0.55);color:#fff;border:1px solid rgba(255,255,255,0.25);border-radius:50%;width:46px;height:46px;font-weight:800;font-size:13px;">+10s</button>' +
         '</div>' +
 
-        // Bottom Controls Bar (Seekbar + Brightness/Vol hint + Speed + Aspect + Lock + Fullscreen)
         '<div id="holoBotBar" style="position:absolute;bottom:0;left:0;right:0;z-index:8;padding:10px 12px 14px;background:linear-gradient(0deg,rgba(0,0,0,0.88),transparent);transition:opacity 0.2s;">' +
           '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">' +
             '<span id="holoCurT" style="color:#fff;font-size:11px;font-weight:700;min-width:38px;">00:00</span>' +
@@ -412,6 +493,18 @@
     document.body.appendChild(ov);
 
     const stage = document.getElementById("holoStage");
+    // SYNCHRONOUSLY request Landscape Fullscreen right inside the Watch tap gesture!
+    enterLandscapeFullscreen(stage);
+
+    let enteredFs = false;
+    fsListener = function() {
+      const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+      if (isFs) enteredFs = true;
+      else if (enteredFs) closeStreamPlayer();
+    };
+    document.addEventListener("fullscreenchange", fsListener);
+    document.addEventListener("webkitfullscreenchange", fsListener);
+
     const vid = document.getElementById("holoStreamVid");
     const dimmer = document.getElementById("holoDimmer");
     const touchLayer = document.getElementById("holoTouchLayer");
@@ -446,6 +539,15 @@
       { label: "Stretch", val: "fill" }
     ];
 
+    let useWorkerSeg = !localProxyBase;
+    let mediaRecoveryCount = 0;
+
+    function getExtPlayUrl() {
+      if (!isHls) return meta.m3u8;
+      const base = localProxyBase || ST_API;
+      return base + "/hls?u=" + encodeURIComponent(meta.m3u8) + "&ref=" + encodeURIComponent(streamRef);
+    }
+
     function showOsd(text, pct) {
       osdTxt.textContent = text;
       if (typeof pct === "number") {
@@ -473,26 +575,38 @@
       }
     }
 
-    function showCodecFallback() {
+    function openExternalPlayer() {
+      try { vid.pause(); } catch (_) {}
+      const eu = getExtPlayUrl();
+      if (window.AndroidBridge && window.AndroidBridge.playDirectVideo) {
+        window.AndroidBridge.playDirectVideo(eu, fullTitle);
+      } else if (window.AndroidBridge) {
+        window.AndroidBridge.openExternal(eu);
+      }
+    }
+
+    function showCodecFallback(reason) {
       centerMsg.style.pointerEvents = "auto";
       centerMsg.style.display = "flex";
       centerMsg.innerHTML =
-        '<div style="background:rgba(15,23,42,0.92);border:1px solid rgba(255,255,255,0.2);padding:16px 18px;border-radius:14px;max-width:290px;">' +
-          '<div style="color:#fff;font-weight:800;font-size:14px;margin-bottom:6px;">In-App Codec Unsupported</div>' +
-          '<div style="color:#cbd5e1;font-size:12px;margin-bottom:12px;line-height:1.4;">Ye video MKV / Dual-Audio format mein hai — MX Player ya VLC mein 100% smooth chalegi.</div>' +
-          '<button id="holoErrMx" style="width:100%;background:#16a34a;color:#fff;border:none;border-radius:10px;padding:11px;font-weight:800;font-size:13px;">▶ Open in MX / VLC Player</button>' +
+        '<div style="background:rgba(15,23,42,0.92);border:1px solid rgba(255,255,255,0.2);padding:16px 18px;border-radius:14px;max-width:300px;">' +
+          '<div style="color:#fff;font-weight:800;font-size:14px;margin-bottom:6px;">Stream Playback Issue</div>' +
+          '<div style="color:#cbd5e1;font-size:12px;margin-bottom:8px;line-height:1.4;">Is format ke liye MX Player / VLC best chalta hai, ya Retry dabao.</div>' +
+          (reason ? '<div style="color:#94a3b8;font-size:10px;margin-bottom:10px;word-break:break-all;">' + sEsc(reason) + '</div>' : '') +
+          '<div style="display:flex;gap:8px;">' +
+            '<button id="holoErrRetry" style="flex:1;background:#334155;color:#fff;border:none;border-radius:10px;padding:10px;font-weight:800;font-size:12px;">↻ Retry</button>' +
+            '<button id="holoErrMx" style="flex:1.4;background:#16a34a;color:#fff;border:none;border-radius:10px;padding:10px;font-weight:800;font-size:12px;">▶ MX / VLC</button>' +
+          '</div>' +
         '</div>';
       const eb = document.getElementById("holoErrMx");
       if (eb) eb.onclick = openExternalPlayer;
-    }
-
-    function openExternalPlayer() {
-      try { vid.pause(); } catch (_) {}
-      if (window.AndroidBridge && window.AndroidBridge.playDirectVideo) {
-        window.AndroidBridge.playDirectVideo(playUrl, fullTitle);
-      } else if (window.AndroidBridge) {
-        window.AndroidBridge.openExternal(playUrl);
-      }
+      const rb = document.getElementById("holoErrRetry");
+      if (rb) rb.onclick = function() {
+        useWorkerSeg = true;
+        centerMsg.style.pointerEvents = "none";
+        centerMsg.innerHTML = '<div style="width:34px;height:34px;border:3px solid rgba(255,255,255,0.25);border-top-color:#fff;border-radius:50%;animation:sp 0.7s linear infinite;"></div><div style="color:#fff;font-size:12px;font-weight:700;">Retrying via Cloud Relay...</div>';
+        startHlsPlayback();
+      };
     }
 
     document.getElementById("holoStClose").onclick = closeStreamPlayer;
@@ -540,17 +654,12 @@
       showOsd("🔓 Unlocked");
     };
     document.getElementById("holoFsBtn").onclick = function() {
-      try {
-        if (document.fullscreenElement) {
-          document.exitFullscreen();
-        } else if (stage.requestFullscreen) {
-          stage.requestFullscreen();
-        } else if (stage.webkitRequestFullscreen) {
-          stage.webkitRequestFullscreen();
-        } else if (vid.webkitRequestFullscreen) {
-          vid.webkitRequestFullscreen();
-        }
-      } catch (_) {}
+      if (document.fullscreenElement || document.webkitFullscreenElement) {
+        if (document.exitFullscreen) document.exitFullscreen().catch(function(){});
+        else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+      } else {
+        enterLandscapeFullscreen(stage);
+      }
       setControls(true);
     };
 
@@ -562,9 +671,7 @@
       }
     };
     seekEl.onchange = function() {
-      if (vid.duration) {
-        vid.currentTime = (parseInt(this.value, 10) / 1000) * vid.duration;
-      }
+      if (vid.duration) vid.currentTime = (parseInt(this.value, 10) / 1000) * vid.duration;
       seeking = false;
       setControls(true);
     };
@@ -607,12 +714,9 @@
       }
     }, { passive: true });
 
-    touchLayer.addEventListener("touchend", function(e) {
+    touchLayer.addEventListener("touchend", function() {
       if (tMode) { tMode = ""; return; }
-      if (locked) {
-        unlockBtn.style.display = "block";
-        return;
-      }
+      if (locked) { unlockBtn.style.display = "block"; return; }
       const now = Date.now();
       const rect = stage.getBoundingClientRect();
       const relX = (tStartX - rect.left) / (rect.width || 1);
@@ -658,15 +762,90 @@
       }
     });
     vid.addEventListener("error", function() {
-      showCodecFallback();
+      const code = vid.error ? ("media_err_" + vid.error.code) : "video_err";
+      showCodecFallback(code);
     });
 
-    // Attach HLS or Direct stream
-    if (isHls) {
+    // Custom Hls.js Playlist Loader: fetches ANY playlist extension on phone & rewrites cleanly!
+    function makePlaylistLoader(segBase) {
+      return function HoloPlaylistLoader() {
+        this.aborted = false;
+        this.destroy = function() { this.aborted = true; };
+        this.abort = function() { this.aborted = true; };
+        this.load = function(context, config, callbacks) {
+          const self = this;
+          const start = performance.now();
+          const url = context.url;
+          (async function() {
+            let res = await phoneGet(url, streamRef, 9000);
+            if (self.aborted) return;
+            let text = (res && res.ok && res.text) ? res.text : "";
+            let finalUrl = (res && res.finalUrl) ? res.finalUrl : url;
+
+            if (!text || text.indexOf("#EXTM3U") === -1) {
+              const res2 = await phoneGet(url, "", 8000);
+              if (self.aborted) return;
+              if (res2 && res2.ok && res2.text && res2.text.indexOf("#EXTM3U") !== -1) {
+                text = res2.text;
+                finalUrl = res2.finalUrl || url;
+              }
+            }
+
+            // Last fallback: Dedicated Stream Worker /raw_playlist
+            if (!text || text.indexOf("#EXTM3U") === -1) {
+              try {
+                const wr = await fetch(ST_API + "/raw_hls?u=" + encodeURIComponent(url) + "&ref=" + encodeURIComponent(streamRef));
+                if (wr.ok) {
+                  const wt = await wr.text();
+                  if (wt.indexOf("#EXTM3U") !== -1) text = wt;
+                }
+              } catch (_) {}
+            }
+            if (self.aborted) return;
+
+            if (!text || text.indexOf("#EXTM3U") === -1) {
+              callbacks.onError({ code: (res && res.status) || 502, text: "Invalid M3U8" }, context, null, { url: finalUrl });
+              return;
+            }
+
+            const rewritten = rewriteM3u8InJs(text, finalUrl, streamRef, segBase);
+            const now = performance.now();
+            const stats = {
+              aborted: false,
+              loaded: rewritten.length,
+              total: rewritten.length,
+              chunkCount: 1,
+              bwEstimate: 0,
+              loading: { start: start, first: now, end: now },
+              parsing: { start: 0, end: 0 },
+              buffering: { start: 0, first: 0, end: 0 }
+            };
+            callbacks.onSuccess({ url: finalUrl, data: rewritten }, stats, context, null);
+          })();
+        };
+      };
+    }
+
+    async function startHlsPlayback() {
+      if (hlsInst) { try { hlsInst.destroy(); } catch (_) {} hlsInst = null; }
+
+      if (!isHls) {
+        vid.src = meta.m3u8;
+        vid.play().catch(function(){});
+        return;
+      }
+
       const hasHls = await loadHlsScript();
       if (hasHls && window.Hls && window.Hls.isSupported()) {
-        hlsInst = new window.Hls({ maxBufferLength: 30, enableWorker: true });
-        hlsInst.loadSource(playUrl);
+        const segBase = useWorkerSeg ? ST_API : localProxyBase;
+        hlsInst = new window.Hls({
+          enableWorker: false,
+          maxBufferLength: 30,
+          fragLoadingTimeOut: 15000,
+          manifestLoadingTimeOut: 15000,
+          pLoader: makePlaylistLoader(segBase)
+        });
+        hlsInst.loadSource(meta.m3u8);
         hlsInst.attachMedia(vid);
 
         hlsInst.on(window.Hls.Events.MANIFEST_PARSED, function(_, data) {
@@ -701,17 +880,32 @@
         });
 
         hlsInst.on(window.Hls.Events.ERROR, function(_, err) {
-          if (err && err.fatal) showCodecFallback();
+          if (!err || !err.fatal) return;
+          // Auto-switch from 127.0.0.1 to Dedicated Stream Worker /seg if local proxy hits network error!
+          if (err.type === window.Hls.ErrorTypes.NETWORK_ERROR && !useWorkerSeg) {
+            useWorkerSeg = true;
+            const lt = document.getElementById("holoLoadTxt");
+            if (lt) lt.textContent = "Switching to HD Cloud Relay...";
+            startHlsPlayback();
+            return;
+          }
+          if (err.type === window.Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveryCount < 2) {
+            mediaRecoveryCount++;
+            hlsInst.recoverMediaError();
+            return;
+          }
+          showCodecFallback((err.type || "") + ":" + (err.details || "fatal"));
         });
         return;
       }
+
+      vid.src = getExtPlayUrl();
+      vid.play().catch(function(){});
     }
 
-    vid.src = playUrl;
-    vid.play().catch(function(){});
+    startHlsPlayback();
   }
 
-  // Only pick playable SINGLE video files (NEVER pick .zip / Google Zip Direct / Season Pack archives!)
   function findPlayableDirectFallback() {
     const cards = Array.from(document.querySelectorAll("#dlSection .q-card"));
     const cands = [];
@@ -748,7 +942,7 @@
           '<div style="margin-bottom:14px;padding:12px;border-radius:14px;background:#ffffff;border:1.5px solid #0f172a;box-shadow:0 2px 6px rgba(15,23,42,0.05);">' +
             '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">' +
               '<span style="font-weight:800;font-size:13px;color:#0f172a;">🎬 Direct HD Stream Ready</span>' +
-              '<span style="font-size:10px;font-weight:800;padding:2px 8px;border-radius:99px;background:#ecfdf5;color:#047857;">MX PLAYER UI</span>' +
+              '<span style="font-size:10px;font-weight:800;padding:2px 8px;border-radius:99px;background:#ecfdf5;color:#047857;">DIRECT PLAY</span>' +
             '</div>' +
             '<button id="holoWatchNowBtn" style="width:100%;border:none;border-radius:10px;padding:11px;background:#0f172a;color:#fff;font-weight:800;font-size:13px;cursor:pointer;">▶ Watch Direct HD Stream</button>' +
           '</div>';
