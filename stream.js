@@ -1,9 +1,11 @@
-/* HOLO_STREAM_V=3.1 */
+/* HOLO_STREAM_V=3.3 */
 (function(){
-  if (window.__HOLO_STREAM_V31__) return;
+  if (window.__HOLO_STREAM_V33__) return;
+  window.__HOLO_STREAM_V33__ = true;
+  window.__HOLO_STREAM_V32__ = true;
   window.__HOLO_STREAM_V31__ = true;
 
-  // Clear older v3.0 stream cache once
+  // Clear older v3.3 stream cache once
   try {
     Object.keys(localStorage).forEach(function(k) {
       if (/^holo_st[123]?_/.test(k)) localStorage.removeItem(k);
@@ -204,12 +206,25 @@
       cands.push(u);
     }
 
-    // 1. Unseal ALL pa!~ tokens
+    // 0. Priority keys (video_url, m3u8_url, skip.php)
+    const keyRx = /["']?(?:video_url|m3u8_url|stream_url|hls_url|file|source|skip_url)["']?\s*[:=]\s*["']([^"']{6,})["']/gi;
+    let km;
+    while ((km = keyRx.exec(html)) !== null) {
+      const rawV = km[1].trim();
+      addCand(rawV.indexOf("pa!~") === 0 ? unsealPa4u(rawV, SEAL_KEY) : rawV);
+    }
+    (html.match(/(?:https?:\/\/[^"'\s<>]+)?\/?skip\.php[^"'\s<>]*/gi) || []).forEach(addCand);
+
+    // 1. Unseal ALL pa!~ tokens (demote /range/ traps)
     const sealed = html.match(/pa!~[A-Za-z0-9_=-]{8,}/g) || [];
+    const rangeBackup = [];
     for (const tok of sealed) {
       const dec = unsealPa4u(tok, SEAL_KEY);
-      if (dec) addCand(dec);
+      if (!dec) continue;
+      if (/\/range\//i.test(dec)) rangeBackup.push(dec);
+      else addCand(dec);
     }
+    if (!cands.length) rangeBackup.slice(0, 3).forEach(addCand);
 
     // 2. Direct m3u8 / master.txt links
     const m3s = html.match(/https?:\/\/[^\s"'<>\\]+?(?:\.m3u8|master\.txt|playlist\.m3u8|index\.m3u8)[^\s"'<>\\]*/gi) || [];
@@ -460,6 +475,8 @@
             '<div style="color:#fff;font-weight:800;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + sEsc(fullTitle) + '</div>' +
           '</div>' +
           '<div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">' +
+            '<button id="holoTurboBtn" style="background:rgba(255,255,255,0.16);color:#fff;border:none;border-radius:8px;padding:5px 9px;font-weight:800;font-size:11px;">⚡100%</button>' +
+            '<button id="holoCcBtn" style="background:rgba(255,255,255,0.16);color:#fff;border:none;border-radius:8px;padding:5px 9px;font-weight:800;font-size:11px;">CC Off</button>' +
             '<button id="holoQualBtn" style="display:none;background:rgba(255,255,255,0.16);color:#fff;border:none;border-radius:8px;padding:5px 9px;font-weight:800;font-size:11px;">Auto</button>' +
             '<button id="holoAudBtn" style="display:none;background:rgba(255,255,255,0.16);color:#fff;border:none;border-radius:8px;padding:5px 9px;font-weight:800;font-size:11px;">Audio</button>' +
             '<button id="holoExtBtn" style="background:#16a34a;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-weight:800;font-size:11px;">MX/VLC</button>' +
@@ -523,6 +540,85 @@
     const durTEl = document.getElementById("holoDurT");
     const qualBtn = document.getElementById("holoQualBtn");
     const audBtn = document.getElementById("holoAudBtn");
+    const turboBtn = document.getElementById("holoTurboBtn");
+    const ccBtn = document.getElementById("holoCcBtn");
+
+    // Set CORS only on HLS proxy streams so Web Audio 300% boost works without breaking direct non-CORS hosts
+    if (isHls) vid.crossOrigin = "anonymous";
+
+    let audioCtx = null, gainNode = null, turboIdx = 0;
+    const turboLevels = [1.0, 1.5, 2.0, 3.0];
+    function ensureAudioBoost() {
+      if (gainNode) return true;
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return false;
+        audioCtx = new AC();
+        const src = audioCtx.createMediaElementSource(vid);
+        gainNode = audioCtx.createGain();
+        gainNode.gain.value = 1.0;
+        src.connect(gainNode);
+        gainNode.connect(audioCtx.destination);
+        return true;
+      } catch (_) { return false; }
+    }
+    turboBtn.onclick = function() {
+      turboIdx = (turboIdx + 1) % turboLevels.length;
+      const g = turboLevels[turboIdx];
+      if (ensureAudioBoost()) {
+        if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(function(){});
+        gainNode.gain.value = g;
+      }
+      const pct = Math.round(g * 100);
+      turboBtn.textContent = (pct > 100 ? "🔥" : "⚡") + pct + "%";
+      turboBtn.style.background = pct > 100 ? "#16a34a" : "rgba(255,255,255,0.16)";
+      showOsd((pct > 100 ? "🔥 Turbo Sound " : "🔊 Sound ") + pct + "%", Math.min(100, Math.round((pct / 300) * 100)));
+      setControls(true);
+    };
+
+    // Captions (CC) — Default OFF, user can turn ON anytime
+    let ccTrackIdx = -1;
+    function applyCaptionOff() {
+      try {
+        if (hlsInst) hlsInst.subtitleTrack = -1;
+        if (vid.textTracks) {
+          for (let i = 0; i < vid.textTracks.length; i++) vid.textTracks[i].mode = "disabled";
+        }
+      } catch (_) {}
+    }
+    vid.addEventListener("loadedmetadata", applyCaptionOff);
+    ccBtn.onclick = function() {
+      const hlsSubs = (hlsInst && hlsInst.subtitleTracks) ? hlsInst.subtitleTracks : [];
+      const nativeSubs = vid.textTracks ? Array.from(vid.textTracks) : [];
+      const total = hlsSubs.length || nativeSubs.length;
+      if (!total) {
+        showOsd("💬 No Captions Available");
+        setControls(true);
+        return;
+      }
+      ccTrackIdx++;
+      if (ccTrackIdx >= total) ccTrackIdx = -1;
+      if (ccTrackIdx === -1) {
+        applyCaptionOff();
+        ccBtn.textContent = "CC Off";
+        ccBtn.style.background = "rgba(255,255,255,0.16)";
+        showOsd("💬 Captions: OFF");
+      } else {
+        if (hlsSubs.length) {
+          hlsInst.subtitleTrack = ccTrackIdx;
+          const nm = (hlsSubs[ccTrackIdx].name || hlsSubs[ccTrackIdx].lang || ("CC " + (ccTrackIdx + 1))).slice(0, 8);
+          ccBtn.textContent = "CC: " + nm;
+          showOsd("💬 Captions: " + nm);
+        } else {
+          nativeSubs.forEach(function(t, idx) { t.mode = (idx === ccTrackIdx) ? "showing" : "disabled"; });
+          const nm = (nativeSubs[ccTrackIdx].label || nativeSubs[ccTrackIdx].language || ("CC " + (ccTrackIdx + 1))).slice(0, 8);
+          ccBtn.textContent = "CC: " + nm;
+          showOsd("💬 Captions: " + nm);
+        }
+        ccBtn.style.background = "#16a34a";
+      }
+      setControls(true);
+    };
 
     let brightness = 1.0;
     let locked = false;
@@ -641,14 +737,21 @@
       showOsd("📐 " + fits[fitIdx].label);
       setControls(true);
     };
+    let unlockHideTimer = null;
+    function showUnlockBriefly() {
+      unlockBtn.style.display = "block";
+      clearTimeout(unlockHideTimer);
+      unlockHideTimer = setTimeout(function() { unlockBtn.style.display = "none"; }, 2200);
+    }
     document.getElementById("holoLockBtn").onclick = function() {
       locked = true;
       setControls(false);
-      unlockBtn.style.display = "block";
-      showOsd("🔒 Controls Locked");
+      showUnlockBriefly();
+      showOsd("🔒 Screen Locked");
     };
     unlockBtn.onclick = function() {
       locked = false;
+      clearTimeout(unlockHideTimer);
       unlockBtn.style.display = "none";
       setControls(true);
       showOsd("🔓 Unlocked");
@@ -686,7 +789,12 @@
       tMode = "";
       if (locked) return;
       const rect = stage.getBoundingClientRect();
-      tStartVal = (tStartX - rect.left < rect.width / 2) ? brightness : (vid.muted ? 0 : vid.volume);
+      const isLeftSide = (tStartX - rect.left < rect.width / 2);
+      if (isLeftSide) {
+        tStartVal = (window.AndroidBridge && window.AndroidBridge.getSystemBrightness) ? Number(window.AndroidBridge.getSystemBrightness()) : brightness;
+      } else {
+        tStartVal = (window.AndroidBridge && window.AndroidBridge.getSystemVolume) ? Number(window.AndroidBridge.getSystemVolume()) : (vid.muted ? 0 : vid.volume);
+      }
     }, { passive: true });
 
     touchLayer.addEventListener("touchmove", function(e) {
@@ -701,22 +809,33 @@
       if (!tMode) return;
       const delta = dy / 220;
       if (tMode === "bright") {
-        brightness = Math.max(0.2, Math.min(1.0, tStartVal + delta));
-        dimmer.style.opacity = String((1 - brightness).toFixed(2));
-        const pct = Math.round(((brightness - 0.2) / 0.8) * 100);
+        brightness = Math.max(0.05, Math.min(1.0, tStartVal + delta));
+        const pct = Math.round(brightness * 100);
+        if (window.AndroidBridge && window.AndroidBridge.setSystemBrightness) {
+          window.AndroidBridge.setSystemBrightness(brightness);
+          dimmer.style.opacity = "0";
+        } else {
+          dimmer.style.opacity = String(Math.max(0, 1 - brightness).toFixed(2));
+        }
         showOsd("☀️ Brightness " + pct + "%", pct);
       } else if (tMode === "vol") {
         const nv = Math.max(0, Math.min(1, tStartVal + delta));
-        vid.muted = (nv === 0);
-        vid.volume = nv;
         const pct = Math.round(nv * 100);
+        if (window.AndroidBridge && window.AndroidBridge.setSystemVolume) {
+          window.AndroidBridge.setSystemVolume(nv);
+          vid.muted = false;
+          vid.volume = 1.0;
+        } else {
+          vid.muted = (nv === 0);
+          vid.volume = nv;
+        }
         showOsd((pct === 0 ? "🔇" : "🔊") + " Volume " + pct + "%", pct);
       }
     }, { passive: true });
 
     touchLayer.addEventListener("touchend", function() {
       if (tMode) { tMode = ""; return; }
-      if (locked) { unlockBtn.style.display = "block"; return; }
+      if (locked) { if (unlockBtn.style.display === "block") { clearTimeout(unlockHideTimer); unlockBtn.style.display = "none"; } else { showUnlockBriefly(); } return; }
       const now = Date.now();
       const rect = stage.getBoundingClientRect();
       const relX = (tStartX - rect.left) / (rect.width || 1);
@@ -862,6 +981,7 @@
               showOsd("📺 Quality: " + lbl);
             };
           }
+          applyCaptionOff();
           vid.play().catch(function(){});
         });
 
