@@ -1,6 +1,7 @@
-/* HOLO_STREAM_V=4.6 */
+/* HOLO_STREAM_V=4.7 */
 (function(){
-  if (window.__HOLO_STREAM_V46__) return;
+  if (window.__HOLO_STREAM_V47__) return;
+  window.__HOLO_STREAM_V47__ = true;
   window.__HOLO_STREAM_V46__ = true;
   window.__HOLO_STREAM_V45__ = true;
   window.__HOLO_STREAM_V44__ = true;
@@ -2153,6 +2154,63 @@
     setTimeout(syncHomeHero, 850);
   })();
   /* HOLO_HERO_COLLAGE_END */
+
+  /* HOLO_WEB_FUNNEL_START */
+  (function initHoloWebFunnel() {
+    // STRICT APP GUARD: HOLO TV APK ke andar yeh block 100% OFF rahega
+    if (window.AndroidBridge) return;
+    if (window.__HOLO_WEB_FUNNEL_V47__) return;
+    window.__HOLO_WEB_FUNNEL_V47__ = true;
+
+    const APK_URL = "https://github.com/raw002496-hash/holo-tv-dl/releases/download/v11.0-white/HOLO_TV_White_v11.apk";
+
+    if (!document.getElementById("holoWebFunnelStyle")) {
+      const st = document.createElement("style");
+      st.id = "holoWebFunnelStyle";
+      st.textContent =
+        "@keyframes hwfShine{0%{transform:translateX(-140%) skewX(-20deg)}38%,100%{transform:translateX(260%) skewX(-20deg)}}" +
+        "#holoWebAppCta{position:relative;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;gap:8px;margin:11px auto 2px;padding:10px 18px;border-radius:999px;background:linear-gradient(135deg,#0f172a 0%,#1e293b 100%);color:#ffffff !important;text-decoration:none !important;font-family:system-ui,-apple-system,sans-serif;font-size:12.5px;font-weight:800;letter-spacing:-0.1px;box-shadow:0 10px 24px -6px rgba(15,23,42,0.42);border:1px solid rgba(255,255,255,0.14);transition:transform .16s ease;-webkit-tap-highlight-color:transparent;}" +
+        "#holoWebAppCta::after{content:'';position:absolute;top:0;left:0;width:36%;height:100%;background:linear-gradient(90deg,transparent,rgba(255,255,255,0.22),transparent);animation:hwfShine 4.2s ease-in-out infinite;pointer-events:none;}" +
+        "#holoWebAppCta:active{transform:scale(0.95);}" +
+        "#holoWebAppCta .hwf-badge{background:#10b981;color:#ffffff;font-size:9px;font-weight:900;letter-spacing:0.5px;padding:3px 7px;border-radius:999px;text-transform:uppercase;}" +
+        "#holoWebAdSlotTop{display:none;margin:0 12px 12px;border-radius:14px;overflow:hidden;text-align:center;}";
+      (document.head || document.documentElement).appendChild(st);
+    }
+
+    function mountWebCta() {
+      const stage = document.getElementById("holoHeroStage");
+      if (!stage) return false;
+      if (document.getElementById("holoWebAppCta")) return true;
+
+      const meta = stage.querySelector(".hh-meta") || stage;
+      const btn = document.createElement("a");
+      btn.id = "holoWebAppCta";
+      btn.href = APK_URL;
+      btn.target = "_blank";
+      btn.rel = "noopener";
+      btn.innerHTML =
+        '<span>⬇ Download HOLO TV App ◡̈</span>' +
+        '<span class="hwf-badge">Ad-Free</span>';
+      meta.appendChild(btn);
+
+      // Browser-only ad slot placeholder (hidden until ad network script is added in Phase 2)
+      if (!document.getElementById("holoWebAdSlotTop") && stage.parentElement) {
+        const slot = document.createElement("div");
+        slot.id = "holoWebAdSlotTop";
+        stage.parentElement.insertBefore(slot, stage.nextSibling);
+      }
+      return true;
+    }
+
+    // Lightweight one-shot polling (no extra MutationObserver)
+    let tries = 0;
+    const iv = setInterval(function() {
+      tries++;
+      if (mountWebCta() || tries > 30) clearInterval(iv);
+    }, 300);
+  })();
+  /* HOLO_WEB_FUNNEL_END */
+
 
 
 
