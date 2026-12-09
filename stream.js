@@ -1,4 +1,4 @@
-/* HOLO_STREAM_V=4.7 */
+/* HOLO_STREAM_V=4.8 */
 (function(){
   if (window.__HOLO_STREAM_V47__) return;
   window.__HOLO_STREAM_V47__ = true;
@@ -2162,7 +2162,7 @@
     if (window.__HOLO_WEB_FUNNEL_V47__) return;
     window.__HOLO_WEB_FUNNEL_V47__ = true;
 
-    const APK_URL = "https://github.com/raw002496-hash/holo-tv-dl/releases/download/v11.0-white/HOLO_TV_White_v11.apk";
+    const APK_URL = "https://holotv.pages.dev/download/HOLO_TV_Official.apk";
 
     if (!document.getElementById("holoWebFunnelStyle")) {
       const st = document.createElement("style");
@@ -2186,8 +2186,7 @@
       const btn = document.createElement("a");
       btn.id = "holoWebAppCta";
       btn.href = APK_URL;
-      btn.target = "_blank";
-      btn.rel = "noopener";
+      btn.setAttribute("download", "HOLO_TV_Official.apk");
       btn.innerHTML =
         '<span>⬇ Download HOLO TV App ◡̈</span>' +
         '<span class="hwf-badge">Ad-Free</span>';
