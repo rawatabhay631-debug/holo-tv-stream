@@ -1,4 +1,4 @@
-/* HOLO_STREAM_V=5.0 */
+/* HOLO_STREAM_V=5.1 */
 (function(){
   if (window.__HOLO_STREAM_V50__) return;
   window.__HOLO_STREAM_V50__ = true;
@@ -2161,7 +2161,7 @@
   /* HOLO_WEB_FUNNEL_START */
   (function initHoloWebFunnelV49() {
     // STRICT APP GUARD: HOLO TV APK ke andar yeh block 100% OFF rahega
-    if (window.AndroidBridge) return;
+    if (window.AndroidBridge && !window.AndroidBridge.__isWebShim) return;
     if (window.__HOLO_WEB_FUNNEL_V49__) return;
     window.__HOLO_WEB_FUNNEL_V49__ = true;
 
@@ -2285,7 +2285,7 @@
   /* HOLO_WEB_ADS_START */
   (function initHoloWebAdsV50() {
     // DOUBLE SAFETY LOCK: App ke andar ya kisi aur domain par ads 100% OFF
-    if (window.AndroidBridge) return;
+    if (window.AndroidBridge && !window.AndroidBridge.__isWebShim) return;
     if ((location.hostname || "").toLowerCase() !== "holotv.pages.dev") return;
     if (window.__HOLO_ADSTERRA_V50__) return;
     window.__HOLO_ADSTERRA_V50__ = true;
@@ -2296,7 +2296,7 @@
     ];
 
     function injectAdsterra() {
-      if (window.AndroidBridge) return;
+      if (window.AndroidBridge && !window.AndroidBridge.__isWebShim) return;
       const target = document.body || document.head || document.documentElement;
       if (!target) return;
       AD_SCRIPTS.forEach(function(src) {
