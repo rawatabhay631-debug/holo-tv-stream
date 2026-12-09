@@ -1,6 +1,8 @@
-/* HOLO_STREAM_V=4.8 */
+/* HOLO_STREAM_V=4.9 */
 (function(){
-  if (window.__HOLO_STREAM_V47__) return;
+  if (window.__HOLO_STREAM_V49__) return;
+  window.__HOLO_STREAM_V49__ = true;
+  window.__HOLO_STREAM_V48__ = true;
   window.__HOLO_STREAM_V47__ = true;
   window.__HOLO_STREAM_V46__ = true;
   window.__HOLO_STREAM_V45__ = true;
@@ -2156,11 +2158,11 @@
   /* HOLO_HERO_COLLAGE_END */
 
   /* HOLO_WEB_FUNNEL_START */
-  (function initHoloWebFunnel() {
+  (function initHoloWebFunnelV49() {
     // STRICT APP GUARD: HOLO TV APK ke andar yeh block 100% OFF rahega
     if (window.AndroidBridge) return;
-    if (window.__HOLO_WEB_FUNNEL_V47__) return;
-    window.__HOLO_WEB_FUNNEL_V47__ = true;
+    if (window.__HOLO_WEB_FUNNEL_V49__) return;
+    window.__HOLO_WEB_FUNNEL_V49__ = true;
 
     const APK_URL = "https://holotv.pages.dev/download/HOLO_TV_Official.apk";
 
@@ -2169,12 +2171,83 @@
       st.id = "holoWebFunnelStyle";
       st.textContent =
         "@keyframes hwfShine{0%{transform:translateX(-140%) skewX(-20deg)}38%,100%{transform:translateX(260%) skewX(-20deg)}}" +
-        "#holoWebAppCta{position:relative;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;gap:8px;margin:11px auto 2px;padding:10px 18px;border-radius:999px;background:linear-gradient(135deg,#0f172a 0%,#1e293b 100%);color:#ffffff !important;text-decoration:none !important;font-family:system-ui,-apple-system,sans-serif;font-size:12.5px;font-weight:800;letter-spacing:-0.1px;box-shadow:0 10px 24px -6px rgba(15,23,42,0.42);border:1px solid rgba(255,255,255,0.14);transition:transform .16s ease;-webkit-tap-highlight-color:transparent;}" +
+        "@keyframes hwfUp{0%{opacity:0;transform:translateY(22px) scale(.97)}100%{opacity:1;transform:translateY(0) scale(1)}}" +
+        "#holoWebAppCta{position:relative;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;gap:8px;margin:11px auto 2px;padding:10px 18px;border-radius:999px;background:linear-gradient(135deg,#0f172a 0%,#1e293b 100%);color:#ffffff !important;text-decoration:none !important;font-family:system-ui,-apple-system,sans-serif;font-size:12.5px;font-weight:800;letter-spacing:-0.1px;box-shadow:0 10px 24px -6px rgba(15,23,42,0.42);border:1px solid rgba(255,255,255,0.14);cursor:pointer;transition:transform .16s ease;-webkit-tap-highlight-color:transparent;}" +
         "#holoWebAppCta::after{content:'';position:absolute;top:0;left:0;width:36%;height:100%;background:linear-gradient(90deg,transparent,rgba(255,255,255,0.22),transparent);animation:hwfShine 4.2s ease-in-out infinite;pointer-events:none;}" +
         "#holoWebAppCta:active{transform:scale(0.95);}" +
         "#holoWebAppCta .hwf-badge{background:#10b981;color:#ffffff;font-size:9px;font-weight:900;letter-spacing:0.5px;padding:3px 7px;border-radius:999px;text-transform:uppercase;}" +
-        "#holoWebAdSlotTop{display:none;margin:0 12px 12px;border-radius:14px;overflow:hidden;text-align:center;}";
+        "#holoWebAdSlotTop{display:none;margin:0 12px 12px;border-radius:14px;overflow:hidden;text-align:center;}" +
+
+        "#holoTrustOverlay{position:fixed;inset:0;z-index:2147483630;background:rgba(15,23,42,0.58);backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px);display:none;align-items:flex-end;justify-content:center;padding:14px;font-family:system-ui,-apple-system,sans-serif;}" +
+        "#holoTrustOverlay.open{display:flex;}" +
+        "#holoTrustCard{width:100%;max-width:390px;background:#ffffff;color:#0f172a;border-radius:26px;padding:20px 18px 18px;box-shadow:0 24px 60px rgba(15,23,42,0.34);animation:hwfUp .24s cubic-bezier(.22,1,.36,1) both;text-align:left;position:relative;}" +
+        "#holoTrustClose{position:absolute;top:14px;right:14px;width:30px;height:30px;border-radius:50%;border:none;background:#f1f5f9;color:#475569;font-size:16px;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;}" +
+        ".ht-head{display:flex;align-items:center;gap:12px;margin-bottom:14px;}" +
+        ".ht-logo{width:50px;height:50px;border-radius:16px;background:linear-gradient(145deg,#ffffff,#f1f5f9);border:1.5px solid rgba(15,23,42,0.1);display:flex;align-items:center;justify-content:center;box-shadow:0 8px 18px -6px rgba(15,23,42,0.18);flex-shrink:0;}" +
+        ".ht-title{font-size:17px;font-weight:900;letter-spacing:-0.3px;color:#0f172a;line-height:1.2;}" +
+        ".ht-sub{font-size:11.5px;font-weight:700;color:#059669;margin-top:3px;}" +
+        ".ht-pills{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;}" +
+        ".ht-pill{font-size:11px;font-weight:700;color:#334155;background:#f8fafc;border:1px solid #e2e8f0;padding:5px 10px;border-radius:999px;}" +
+        ".ht-steps{background:#f8fafc;border:1px solid #e2e8f0;border-radius:16px;padding:11px 13px;margin-bottom:15px;font-size:12px;line-height:1.55;color:#334155;}" +
+        ".ht-steps b{color:#0f172a;}" +
+        "#holoTrustGo{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;box-sizing:border-box;padding:13px 16px;border-radius:16px;background:#0f172a;color:#ffffff !important;text-decoration:none !important;font-size:14px;font-weight:900;box-shadow:0 12px 24px -8px rgba(15,23,42,0.45);}" +
+        "#holoTrustGo:active{transform:scale(0.98);}" +
+        ".ht-note{text-align:center;font-size:10.5px;color:#64748b;margin-top:9px;font-weight:600;}";
       (document.head || document.documentElement).appendChild(st);
+    }
+
+    function openTrustModal() {
+      let ov = document.getElementById("holoTrustOverlay");
+      if (!ov) {
+        ov = document.createElement("div");
+        ov.id = "holoTrustOverlay";
+        ov.innerHTML =
+          '<div id="holoTrustCard" role="dialog" aria-modal="true">' +
+            '<button id="holoTrustClose" type="button" aria-label="Close">✕</button>' +
+            '<div class="ht-head">' +
+              '<div class="ht-logo">' +
+                '<svg viewBox="0 0 100 100" width="32" height="32" aria-hidden="true">' +
+                  '<circle cx="35" cy="36" r="6" fill="#0f172a"/>' +
+                  '<circle cx="65" cy="36" r="6" fill="#0f172a"/>' +
+                  '<path d="M22 56 Q50 85 78 56" fill="none" stroke="#0f172a" stroke-width="7.5" stroke-linecap="round"/>' +
+                '</svg>' +
+              '</div>' +
+              '<div>' +
+                '<div class="ht-title">HOLO TV Official App</div>' +
+                '<div class="ht-sub">✓ Signed Official APK • 100% Ad-Free</div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="ht-pills">' +
+              '<span class="ht-pill">⚡ Ultra-Light (~38 KB)</span>' +
+              '<span class="ht-pill">🚫 Zero Ads Inside</span>' +
+              '<span class="ht-pill">🎙️ Voice Search</span>' +
+            '</div>' +
+            '<div class="ht-steps">' +
+              '<b>Quick Install Guide:</b><br>' +
+              '1. Neeche <b>Download Official APK</b> par tap karein.<br>' +
+              '2. Chrome ka normal APK alert aaye toh <b>Download anyway</b> dabayein.<br>' +
+              '3. File par tap karke <b>Install</b> karein — asli ◡̈ HOLO TV icon aa jayega.' +
+            '</div>' +
+            '<a id="holoTrustGo" href="' + APK_URL + '" download="HOLO_TV_Official.apk">⬇ Download Official APK Now</a>' +
+            '<div class="ht-note">Direct from holotv.pages.dev • No Play Protect tricks, pure lightweight WebApp</div>' +
+          '</div>';
+        ov.addEventListener("click", function(e) {
+          if (e.target === ov) ov.classList.remove("open");
+        });
+        document.body.appendChild(ov);
+        document.getElementById("holoTrustClose").onclick = function() {
+          ov.classList.remove("open");
+        };
+        document.getElementById("holoTrustGo").onclick = function() {
+          const b = this;
+          b.textContent = "✅ Downloading HOLO_TV_Official.apk...";
+          setTimeout(function() {
+            ov.classList.remove("open");
+            b.textContent = "⬇ Download Official APK Now";
+          }, 1600);
+        };
+      }
+      ov.classList.add("open");
     }
 
     function mountWebCta() {
@@ -2183,16 +2256,15 @@
       if (document.getElementById("holoWebAppCta")) return true;
 
       const meta = stage.querySelector(".hh-meta") || stage;
-      const btn = document.createElement("a");
+      const btn = document.createElement("button");
       btn.id = "holoWebAppCta";
-      btn.href = APK_URL;
-      btn.setAttribute("download", "HOLO_TV_Official.apk");
+      btn.type = "button";
       btn.innerHTML =
         '<span>⬇ Download HOLO TV App ◡̈</span>' +
         '<span class="hwf-badge">Ad-Free</span>';
+      btn.onclick = openTrustModal;
       meta.appendChild(btn);
 
-      // Browser-only ad slot placeholder (hidden until ad network script is added in Phase 2)
       if (!document.getElementById("holoWebAdSlotTop") && stage.parentElement) {
         const slot = document.createElement("div");
         slot.id = "holoWebAdSlotTop";
@@ -2201,7 +2273,6 @@
       return true;
     }
 
-    // Lightweight one-shot polling (no extra MutationObserver)
     let tries = 0;
     const iv = setInterval(function() {
       tries++;
@@ -2209,6 +2280,8 @@
     }, 300);
   })();
   /* HOLO_WEB_FUNNEL_END */
+
+
 
 
 
