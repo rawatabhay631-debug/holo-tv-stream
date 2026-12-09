@@ -1,6 +1,8 @@
-/* HOLO_STREAM_V=5.1 */
+/* HOLO_STREAM_V=5.2 */
 (function(){
-  if (window.__HOLO_STREAM_V50__) return;
+  if (window.__HOLO_STREAM_V52__) return;
+  window.__HOLO_STREAM_V52__ = true;
+  window.__HOLO_STREAM_V51__ = true;
   window.__HOLO_STREAM_V50__ = true;
   window.__HOLO_STREAM_V49__ = true;
   window.__HOLO_STREAM_V48__ = true;
@@ -2318,6 +2320,190 @@
     }
   })();
   /* HOLO_WEB_ADS_END */
+
+  /* HOLO_SAFE_CLICK_START */
+  (function initHoloSafeClickV52() {
+    if (window.__HOLO_SAFE_CLICK_V52__) return;
+    window.__HOLO_SAFE_CLICK_V52__ = true;
+
+    const byUrl = Object.create(null);
+    const byPoster = Object.create(null);
+    const allItems = [];
+    let lastOpenTs = 0;
+
+    function normUrl(u) {
+      return String(u || "").trim().replace(/^https?:/i, "");
+    }
+    function normTxt(s) {
+      return String(s || "").toLowerCase().replace(/\.+$/g, "").replace(/[^a-z0-9]+/g, "");
+    }
+
+    function indexItems(data) {
+      if (!data) return;
+      const arr = Array.isArray(data)
+        ? data
+        : (data.items || data.movies || data.results || data.data || data.posts || []);
+      if (!Array.isArray(arr)) return;
+      for (let i = 0; i < arr.length; i++) {
+        const it = arr[i];
+        if (!it || typeof it !== "object") continue;
+        const url = String(it.url || it.link || "").trim();
+        if (!url) continue;
+        const rec = {
+          url: url,
+          title: String(it.title || it.name || "").trim(),
+          poster: String(it.poster || it.img || it.image || "").trim()
+        };
+        byUrl[url] = rec;
+        if (rec.poster) byPoster[normUrl(rec.poster)] = rec;
+        const nt = normTxt(rec.title);
+        if (nt) {
+          rec._nt = nt;
+          if (!allItems.some(function(x) { return x.url === url; })) {
+            allItems.push(rec);
+            if (allItems.length > 600) allItems.shift();
+          }
+        }
+      }
+      setTimeout(scanAllCards, 40);
+      setTimeout(scanAllCards, 250);
+    }
+
+    // Passively capture /api/latest & /api/search JSON without disturbing app fetch logic
+    if (typeof window.fetch === "function" && !window.fetch.__holoSafeWrap) {
+      const prevFetch = window.fetch;
+      const wrapped = async function(input, init) {
+        const res = await prevFetch.apply(this, arguments);
+        try {
+          const u = typeof input === "string" ? input : ((input && input.url) || "");
+          if (u.indexOf("/api/latest") !== -1 || u.indexOf("/api/search") !== -1) {
+            if (res && typeof res.clone === "function") {
+              res.clone().json().then(indexItems).catch(function() {});
+            } else if (res && typeof res.json === "function" && !res.json.__holoTapped) {
+              const origJson = res.json.bind(res);
+              const tapped = async function() {
+                const d = await origJson();
+                try { indexItems(d); } catch (_) {}
+                return d;
+              };
+              tapped.__holoTapped = true;
+              res.json = tapped;
+            }
+          }
+        } catch (_) {}
+        return res;
+      };
+      wrapped.__holoSafeWrap = true;
+      window.fetch = wrapped;
+    }
+
+    function extractCardItem(el) {
+      if (!el || el.nodeType !== 1) return null;
+      const raw = el.getAttribute("onclick") || "";
+      let url = "";
+      if (raw) {
+        const m1 = raw.match(/openMovie\s*\(\s*['"](https?:\/\/[^'"]+)['"]/i);
+        const m2 = !m1 ? raw.match(/openMovie\s*\(\s*['"]([^'"]+)['"]/i) : null;
+        url = (m1 && m1[1]) || (m2 && m2[1]) || "";
+      }
+      if (!url) url = el.getAttribute("data-url") || el.getAttribute("data-href") || "";
+
+      const img = el.querySelector("img");
+      const domPoster = img ? (img.getAttribute("src") || img.currentSrc || "") : "";
+      const tEl = el.querySelector(".title, .t, .name, .card-title, .m-title, .mt, h3, h4");
+      const domTitle = (tEl ? tEl.textContent : (el.innerText || "")).trim().split("\n")[0].trim();
+
+      if (url && byUrl[url]) return byUrl[url];
+      if (domPoster && byPoster[normUrl(domPoster)]) return byPoster[normUrl(domPoster)];
+
+      const nt = normTxt(domTitle);
+      if (nt.length >= 6) {
+        for (let i = allItems.length - 1; i >= 0; i--) {
+          const it = allItems[i];
+          if (it._nt && (it._nt.indexOf(nt) === 0 || nt.indexOf(it._nt) === 0)) {
+            return it;
+          }
+        }
+      }
+
+      if (url) {
+        return { url: url, title: domTitle || "Movie", poster: domPoster || "" };
+      }
+      return null;
+    }
+
+    function triggerOpen(item) {
+      if (!item || !item.url) return;
+      const now = Date.now();
+      if (now - lastOpenTs < 300) return;
+      lastOpenTs = now;
+      if (typeof window.openMovie === "function") {
+        window.openMovie(item.url, item.title || "", item.poster || "");
+      }
+    }
+
+    function repairCard(el) {
+      if (!el || el.nodeType !== 1) return false;
+      const item = extractCardItem(el);
+      if (!item || !item.url) return false;
+      el.__holoSafeItem = item;
+      if (el.hasAttribute("onclick")) el.removeAttribute("onclick");
+      el.style.cursor = "pointer";
+      el.style.pointerEvents = "auto";
+      if (!el.__holoSafeBound) {
+        el.__holoSafeBound = true;
+        el.setAttribute("data-holo-safe", "1");
+        el.addEventListener("click", function(ev) {
+          const cur = el.__holoSafeItem;
+          if (!cur || !cur.url) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          triggerOpen(cur);
+        });
+      }
+      return true;
+    }
+
+    function scanAllCards() {
+      try {
+        const nodes = document.querySelectorAll('[onclick*="openMovie"], .card, .movie-card, .m-card, .mc');
+        for (let i = 0; i < nodes.length; i++) {
+          if (!nodes[i].__holoSafeBound || nodes[i].hasAttribute("onclick")) {
+            repairCard(nodes[i]);
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Capture-phase safety net: intercepts clicks even before MutationObserver fires
+    document.addEventListener("click", function(ev) {
+      const t = ev.target;
+      if (!t || !t.closest) return;
+      const card = t.closest('[onclick*="openMovie"], [data-holo-safe="1"], .card, .movie-card, .m-card, .mc');
+      if (!card) return;
+      if (!card.__holoSafeItem || card.hasAttribute("onclick")) {
+        repairCard(card);
+      }
+      if (card.__holoSafeItem && card.__holoSafeItem.url) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        triggerOpen(card.__holoSafeItem);
+      }
+    }, true);
+
+    const obs = new MutationObserver(function() { scanAllCards(); });
+    function startObs() {
+      scanAllCards();
+      if (document.body) obs.observe(document.body, { childList: true, subtree: true });
+    }
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", startObs, { once: true });
+    } else {
+      startObs();
+    }
+  })();
+  /* HOLO_SAFE_CLICK_END */
+
 
 
 
