@@ -1,6 +1,7 @@
-/* HOLO_STREAM_V=4.9 */
+/* HOLO_STREAM_V=5.0 */
 (function(){
-  if (window.__HOLO_STREAM_V49__) return;
+  if (window.__HOLO_STREAM_V50__) return;
+  window.__HOLO_STREAM_V50__ = true;
   window.__HOLO_STREAM_V49__ = true;
   window.__HOLO_STREAM_V48__ = true;
   window.__HOLO_STREAM_V47__ = true;
@@ -2280,6 +2281,44 @@
     }, 300);
   })();
   /* HOLO_WEB_FUNNEL_END */
+
+  /* HOLO_WEB_ADS_START */
+  (function initHoloWebAdsV50() {
+    // DOUBLE SAFETY LOCK: App ke andar ya kisi aur domain par ads 100% OFF
+    if (window.AndroidBridge) return;
+    if ((location.hostname || "").toLowerCase() !== "holotv.pages.dev") return;
+    if (window.__HOLO_ADSTERRA_V50__) return;
+    window.__HOLO_ADSTERRA_V50__ = true;
+
+    const AD_SCRIPTS = [
+      "https://aarems.org/1/1a5d7aaf90d2639a5dac134ce35d3228",
+      "https://bancadeltempoidea.org/14/2a761a17a86501dfc589356af08c21d4"
+    ];
+
+    function injectAdsterra() {
+      if (window.AndroidBridge) return;
+      const target = document.body || document.head || document.documentElement;
+      if (!target) return;
+      AD_SCRIPTS.forEach(function(src) {
+        if (document.querySelector('script[src="' + src + '"]')) return;
+        const s = document.createElement("script");
+        s.setAttribute("data-cfasync", "false");
+        s.async = true;
+        s.src = src;
+        target.appendChild(s);
+      });
+    }
+
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", function() {
+        setTimeout(injectAdsterra, 700);
+      }, { once: true });
+    } else {
+      setTimeout(injectAdsterra, 700);
+    }
+  })();
+  /* HOLO_WEB_ADS_END */
+
 
 
 
