@@ -1,6 +1,7 @@
-/* HOLO_STREAM_V=4.3 */
+/* HOLO_STREAM_V=4.4 */
 (function(){
-  if (window.__HOLO_STREAM_V43__) return;
+  if (window.__HOLO_STREAM_V44__) return;
+  window.__HOLO_STREAM_V44__ = true;
   window.__HOLO_STREAM_V43__ = true;
   window.__HOLO_STREAM_V42__ = true;
   window.__HOLO_STREAM_V39__ = true;
@@ -1831,6 +1832,270 @@
     }, { passive: true });
   })();
   /* HOLO_UX_SFX_END */
+
+  /* HOLO_HERO_COLLAGE_START */
+  (function initHoloHeroCollage() {
+    if (window.__HOLO_HERO_V44__) return;
+    window.__HOLO_HERO_V44__ = true;
+
+    if (!document.getElementById("holoHeroStyle")) {
+      const st = document.createElement("style");
+      st.id = "holoHeroStyle";
+      st.textContent =
+        "@keyframes hhPopIn{0%{opacity:0;transform:translate(-50%,34px) scale(0.42) rotate(0deg)}70%{opacity:1;transform:translate(-50%,-4px) scale(1.04) rotate(var(--rot))}100%{opacity:1;transform:translate(-50%,0px) scale(1) rotate(var(--rot))}}" +
+        "@keyframes hhFloatA{0%,100%{transform:translate(-50%,0px) rotate(var(--rot))}50%{transform:translate(-50%,-7px) rotate(var(--rot2))}}" +
+        "@keyframes hhFloatB{0%,100%{transform:translate(-50%,0px) rotate(var(--rot))}50%{transform:translate(-50%,6px) rotate(var(--rot2))}}" +
+        "@keyframes hhBadgeIn{0%{opacity:0;transform:translateY(10px)}100%{opacity:1;transform:translateY(0)}}" +
+
+        "#holoHeroStage{position:relative;overflow:hidden;margin:10px 12px 14px;padding:12px 10px 15px;border-radius:26px;background:radial-gradient(circle at 50% 34%,#ffffff 0%,#f8fbff 62%,#e8f2ff 100%);border:1px solid rgba(15,23,42,0.07);box-shadow:0 14px 34px -14px rgba(15,23,42,0.14);text-align:center;user-select:none;-webkit-user-select:none;}" +
+        "#holoHeroStage .hh-canvas{position:relative;width:100%;height:212px;margin:0 auto;max-width:390px;}" +
+        "#holoHeroStage .hh-card{position:absolute;border-radius:16px;overflow:hidden;background:#e2e8f0;border:2.5px solid #ffffff;box-shadow:0 14px 28px -8px rgba(15,23,42,0.28);cursor:pointer;opacity:0;will-change:transform,opacity;-webkit-tap-highlight-color:transparent;transition:box-shadow .2s ease;}" +
+        "#holoHeroStage .hh-card img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none;}" +
+        "#holoHeroStage .hh-card:active{box-shadow:0 6px 14px rgba(15,23,42,0.24);filter:brightness(0.95);}" +
+        "#holoHeroStage.hh-play .hh-c0{animation:hhPopIn .68s .04s cubic-bezier(.22,1.25,.36,1) forwards, hhFloatA 4.8s .85s ease-in-out infinite;}" +
+        "#holoHeroStage.hh-play .hh-c1{animation:hhPopIn .68s .12s cubic-bezier(.22,1.25,.36,1) forwards, hhFloatB 5.4s .95s ease-in-out infinite;}" +
+        "#holoHeroStage.hh-play .hh-c2{animation:hhPopIn .68s .20s cubic-bezier(.22,1.25,.36,1) forwards, hhFloatA 5.1s 1.05s ease-in-out infinite;}" +
+        "#holoHeroStage.hh-play .hh-c3{animation:hhPopIn .68s .28s cubic-bezier(.22,1.25,.36,1) forwards, hhFloatB 5.7s 1.15s ease-in-out infinite;}" +
+        "#holoHeroStage.hh-play .hh-c4{animation:hhPopIn .68s .36s cubic-bezier(.22,1.25,.36,1) forwards, hhFloatA 5.3s 1.25s ease-in-out infinite;}" +
+
+        "#holoHeroStage .hh-c0{width:98px;height:136px;left:50%;top:14px;z-index:5;--rot:-2.5deg;--rot2:1deg;}" +
+        "#holoHeroStage .hh-c1{width:82px;height:114px;left:17%;top:24px;z-index:3;--rot:-13deg;--rot2:-9.5deg;}" +
+        "#holoHeroStage .hh-c2{width:82px;height:114px;left:83%;top:22px;z-index:3;--rot:12deg;--rot2:8.5deg;}" +
+        "#holoHeroStage .hh-c3{width:76px;height:104px;left:29%;top:96px;z-index:4;--rot:8deg;--rot2:11deg;}" +
+        "#holoHeroStage .hh-c4{width:76px;height:104px;left:71%;top:94px;z-index:4;--rot:-9deg;--rot2:-6deg;}" +
+
+        "#holoHeroStage .hh-meta{margin-top:4px;opacity:0;}" +
+        "#holoHeroStage.hh-play .hh-meta{animation:hhBadgeIn .45s .35s ease forwards;}" +
+        "#holoHeroStage .hh-title{font-family:system-ui,-apple-system,sans-serif;font-size:17px;font-weight:900;letter-spacing:-0.4px;color:#0f172a;line-height:1.2;}" +
+        "#holoHeroStage .hh-sub{font-family:system-ui,-apple-system,sans-serif;font-size:11.5px;font-weight:600;color:#64748b;margin-top:3px;}" +
+
+        /* Floating Bottom Search Pill (Home Page Only) */
+        "body.holo-home-v44{padding-bottom:92px !important;}" +
+        "body.holo-home-v44 #holoTgPill{bottom:78px !important;}" +
+        ".holo-bottom-search{position:fixed !important;left:12px !important;right:12px !important;bottom:12px !important;z-index:9350 !important;margin:0 !important;padding:6px 7px 6px 10px !important;border-radius:999px !important;background:rgba(255,255,255,0.95) !important;border:1px solid rgba(15,23,42,0.12) !important;box-shadow:0 14px 34px -6px rgba(15,23,42,0.22),inset 0 1px 0 rgba(255,255,255,0.98) !important;backdrop-filter:blur(16px) !important;-webkit-backdrop-filter:blur(16px) !important;display:flex !important;align-items:center !important;gap:7px !important;width:auto !important;max-width:none !important;}" +
+        ".holo-bottom-search input{border:none !important;outline:none !important;box-shadow:none !important;background:transparent !important;border-radius:999px !important;height:40px !important;font-size:14px !important;}" +
+        ".holo-bottom-search button:not(#holoVoiceBtn){border-radius:999px !important;height:40px !important;padding:0 18px !important;flex-shrink:0 !important;}";
+      (document.head || document.documentElement).appendChild(st);
+    }
+
+    let activeSearchRow = null;
+    let lastPosterSig = "";
+    let splashPoll = null;
+    let syncTimer = null;
+
+    function findSearchInput() {
+      const sels = [
+        'input[type="search"]',
+        'input[placeholder*="earch" i]',
+        'input[placeholder*="movie" i]',
+        'input[id*="search" i]',
+        'input[name*="search" i]',
+        'input[type="text"]'
+      ];
+      for (let i = 0; i < sels.length; i++) {
+        const el = document.querySelector(sels[i]);
+        if (el && el.offsetWidth > 80 && el.offsetHeight > 20) return el;
+      }
+      return null;
+    }
+
+    function findSearchRow(inp) {
+      if (!inp) return null;
+      let cur = inp.parentElement;
+      for (let d = 0; d < 3 && cur && cur !== document.body; d++) {
+        const hasSearchBtn = Array.prototype.some.call(cur.querySelectorAll("button"), function(b) {
+          return b.id !== "holoVoiceBtn" && (b.textContent || "").toLowerCase().indexOf("search") !== -1;
+        });
+        if (hasSearchBtn && cur.offsetHeight < 105) return cur;
+        cur = cur.parentElement;
+      }
+      return inp.parentElement;
+    }
+
+    function isHomeView() {
+      if (document.getElementById("holoStreamModal")) return false;
+      if (document.getElementById("streamSlot")) return false;
+      const inp = findSearchInput();
+      if (!inp) return false;
+      const btns = document.querySelectorAll("header button, nav button, button");
+      for (let i = 0; i < btns.length && i < 12; i++) {
+        const tx = (btns[i].textContent || "").trim().toLowerCase();
+        if (tx.indexOf("back") !== -1 && btns[i].offsetWidth > 0 && btns[i].getBoundingClientRect().top < 95) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    function collectHomePosters() {
+      const imgs = document.querySelectorAll("img");
+      const out = [];
+      const seen = new Set();
+      for (let i = 0; i < imgs.length && out.length < 5; i++) {
+        const im = imgs[i];
+        if (!im.src || seen.has(im.src)) continue;
+        if (im.closest("#holoHeroStage, #holoTgPill, #holoTgDetailCard, #holoSplashOnly, header, nav")) continue;
+        const r = im.getBoundingClientRect();
+        if (r.width < 60 || r.height < 80) continue;
+        const card = im.closest("a, [onclick], article, .card, .movie-card, .item, div") || im;
+        seen.add(im.src);
+        out.push({ src: im.src, alt: im.alt || "Movie", card: card });
+      }
+      return out;
+    }
+
+    function triggerHeroAnimation(stage) {
+      if (!stage) return;
+      if (splashPoll) { clearInterval(splashPoll); splashPoll = null; }
+      const splash = document.getElementById("holoSplashOnly");
+      if (splash && !splash.classList.contains("hs-exit")) {
+        let tries = 0;
+        splashPoll = setInterval(function() {
+          tries++;
+          const sp = document.getElementById("holoSplashOnly");
+          if (!sp || sp.classList.contains("hs-exit") || tries > 26) {
+            clearInterval(splashPoll);
+            splashPoll = null;
+            stage.classList.remove("hh-play");
+            void stage.offsetWidth;
+            stage.classList.add("hh-play");
+          }
+        }, 100);
+      } else {
+        stage.classList.remove("hh-play");
+        void stage.offsetWidth;
+        stage.classList.add("hh-play");
+      }
+    }
+
+    function findInsertAnchor(firstCard, searchRow) {
+      const header = document.querySelector("header, nav, .topbar, .navbar, .header");
+      if (header && header.parentElement) {
+        return { parent: header.parentElement, before: header.nextSibling };
+      }
+      if (searchRow && searchRow.parentElement) {
+        return { parent: searchRow.parentElement, before: searchRow.nextSibling };
+      }
+      if (firstCard && firstCard.parentElement && firstCard.parentElement.parentElement) {
+        return { parent: firstCard.parentElement.parentElement, before: firstCard.parentElement };
+      }
+      return { parent: document.body, before: document.body.firstChild };
+    }
+
+    function cleanupHomeMode() {
+      document.body.classList.remove("holo-home-v44");
+      if (activeSearchRow) {
+        activeSearchRow.classList.remove("holo-bottom-search");
+        activeSearchRow = null;
+      }
+      const stage = document.getElementById("holoHeroStage");
+      if (stage) stage.style.display = "none";
+    }
+
+    function syncHomeHero() {
+      if (!document.body) return;
+      if (!isHomeView()) {
+        cleanupHomeMode();
+        return;
+      }
+
+      const inp = findSearchInput();
+      const sRow = findSearchRow(inp);
+
+      // Move search bar to bottom floating pill
+      if (sRow && sRow !== activeSearchRow) {
+        if (activeSearchRow) activeSearchRow.classList.remove("holo-bottom-search");
+        activeSearchRow = sRow;
+      }
+      if (activeSearchRow && !activeSearchRow.classList.contains("holo-bottom-search")) {
+        activeSearchRow.classList.add("holo-bottom-search");
+        setTimeout(function() { window.dispatchEvent(new Event("resize")); }, 60);
+      }
+      document.body.classList.add("holo-home-v44");
+
+      // If user typed a search query, keep hero hidden so search results appear immediately at top
+      const isSearching = inp && (inp.value || "").trim().length > 0;
+      let stage = document.getElementById("holoHeroStage");
+      if (isSearching) {
+        if (stage) stage.style.display = "none";
+        return;
+      }
+
+      const posters = collectHomePosters();
+      if (posters.length < 3) return;
+
+      const sig = posters.map(function(p) { return p.src; }).join("|");
+      if (!stage) {
+        stage = document.createElement("section");
+        stage.id = "holoHeroStage";
+        stage.innerHTML =
+          '<div class="hh-canvas"></div>' +
+          '<div class="hh-meta">' +
+            '<div class="hh-title">Latest on HOLO TV ◡̈</div>' +
+            '<div class="hh-sub">Tap any floating poster to watch in HD</div>' +
+          '</div>';
+        const anchor = findInsertAnchor(posters[0].card, activeSearchRow);
+        if (anchor.parent) {
+          anchor.parent.insertBefore(stage, anchor.before || null);
+        }
+      }
+
+      stage.style.display = "block";
+      if (sig !== lastPosterSig) {
+        lastPosterSig = sig;
+        const canvas = stage.querySelector(".hh-canvas");
+        if (canvas) {
+          canvas.innerHTML = "";
+          posters.forEach(function(p, idx) {
+            const tile = document.createElement("div");
+            tile.className = "hh-card hh-c" + idx;
+            tile.innerHTML = '<img src="' + p.src + '" alt="' + (p.alt || "").replace(/"/g, "") + '">';
+            tile.onclick = function() {
+              if (p.card && document.body.contains(p.card)) {
+                p.card.click();
+              } else {
+                const fresh = document.querySelector('img[src="' + p.src + '"]');
+                if (fresh) {
+                  const fc = fresh.closest("a, [onclick], article, .card, .movie-card, .item, div") || fresh;
+                  fc.click();
+                }
+              }
+            };
+            canvas.appendChild(tile);
+          });
+        }
+        triggerHeroAnimation(stage);
+      } else if (!stage.classList.contains("hh-play")) {
+        triggerHeroAnimation(stage);
+      }
+    }
+
+    function scheduleSync(delay) {
+      clearTimeout(syncTimer);
+      syncTimer = setTimeout(syncHomeHero, delay || 160);
+    }
+
+    // Ultra-lightweight debounced triggers (zero slowdown on detail page)
+    const heroObs = new MutationObserver(function() { scheduleSync(200); });
+    if (document.body) {
+      heroObs.observe(document.body, { childList: true, subtree: true });
+    } else {
+      document.addEventListener("DOMContentLoaded", function() {
+        heroObs.observe(document.body, { childList: true, subtree: true });
+        scheduleSync(120);
+      }, { once: true });
+    }
+
+    document.addEventListener("input", function(e) {
+      if (e.target && e.target.tagName === "INPUT") scheduleSync(120);
+    }, { passive: true });
+    document.addEventListener("click", function() { scheduleSync(180); }, { passive: true });
+    window.addEventListener("popstate", function() { scheduleSync(150); });
+    scheduleSync(250);
+    setTimeout(syncHomeHero, 900);
+  })();
+  /* HOLO_HERO_COLLAGE_END */
+
 
 
 
