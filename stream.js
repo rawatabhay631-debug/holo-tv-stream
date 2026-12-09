@@ -1734,6 +1734,13 @@
       }
     }
 
+    window.__holoOnVoiceResult = function(spoken) {
+      const curInp = findSearchInput();
+      if (curInp && spoken) {
+        triggerSearch(curInp, spoken);
+        showVToast("◡̈ Searching: " + spoken.slice(0, 24));
+      }
+    };
     function mountVoiceBtn() {
       const inp = findSearchInput();
       if (!inp || !inp.parentElement) return;
@@ -1756,6 +1763,10 @@
           ev.preventDefault();
           ev.stopPropagation();
           const curInp = findSearchInput() || inp;
+          if (window.AndroidBridge && typeof window.AndroidBridge.startVoiceSearch === "function") {
+            window.AndroidBridge.startVoiceSearch();
+            return;
+          }
           const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
           if (!SR) {
             curInp.focus();
