@@ -1,6 +1,7 @@
-/* HOLO_STREAM_V=4.5 */
+/* HOLO_STREAM_V=4.6 */
 (function(){
-  if (window.__HOLO_STREAM_V45__) return;
+  if (window.__HOLO_STREAM_V46__) return;
+  window.__HOLO_STREAM_V46__ = true;
   window.__HOLO_STREAM_V45__ = true;
   window.__HOLO_STREAM_V44__ = true;
   window.__HOLO_STREAM_V43__ = true;
@@ -1846,9 +1847,9 @@
   /* HOLO_UX_SFX_END */
 
   /* HOLO_HERO_COLLAGE_START */
-  (function initHoloHeroV45() {
-    if (window.__HOLO_HERO_V45__) return;
-    window.__HOLO_HERO_V45__ = true;
+  (function initHoloHeroV46() {
+    if (window.__HOLO_HERO_V46__) return;
+    window.__HOLO_HERO_V46__ = true;
 
     if (!document.getElementById("holoHeroStyle")) {
       const st = document.createElement("style");
@@ -1881,12 +1882,12 @@
         "#holoHeroStage .hh-title{font-family:system-ui,-apple-system,sans-serif;font-size:17px;font-weight:900;letter-spacing:-0.4px;color:#0f172a;line-height:1.2;}" +
         "#holoHeroStage .hh-sub{font-family:system-ui,-apple-system,sans-serif;font-size:11.5px;font-weight:600;color:#64748b;margin-top:3px;}" +
 
-        /* Hide duplicated latest cards from the lower grid only */
+        /* Hide the ENTIRE grid cell card (poster + title + box) cleanly */
         "[data-holo-dedup='1']{display:none !important;}" +
 
         /* Clean Inline Search Bar right below the floating collage */
         ".holo-inline-search{margin:0 12px 14px !important;padding:5px 6px 5px 10px !important;border-radius:999px !important;background:#ffffff !important;border:1.5px solid rgba(15,23,42,0.12) !important;box-shadow:0 8px 22px -10px rgba(15,23,42,0.18) !important;display:flex !important;align-items:center !important;gap:7px !important;}" +
-        ".holo-inline-search input{border:none !important;outline:none !important;box-shadow:none !important;background:transparent !important;border-radius:999px !important;height:38px !important;font-size:14px !important;}" +
+        ".holo-inline-search input{border:none !important;outline:none !important;box-shadow:none !important;background:transparent !important;border-radius:999px !important;height:38px !important;font-size:13px !important;padding-right:38px !important;}" +
         ".holo-inline-search button:not(#holoVoiceBtn){border-radius:999px !important;height:38px !important;padding:0 18px !important;flex-shrink:0 !important;}";
       (document.head || document.documentElement).appendChild(st);
     }
@@ -1926,6 +1927,26 @@
       return inp.parentElement;
     }
 
+    // Climb to the true outer grid card (direct child of the multi-card movie grid container)
+    function findGridCard(im) {
+      let cur = im;
+      while (cur && cur.parentElement && cur.parentElement !== document.body) {
+        const parent = cur.parentElement;
+        const kids = parent.children;
+        if (kids.length >= 3) {
+          let imgKids = 0;
+          for (let k = 0; k < kids.length; k++) {
+            const child = kids[k];
+            if (child.id === "holoHeroStage" || child.id === "holoTgPill") continue;
+            if (child.querySelector && child.querySelector("img")) imgKids++;
+          }
+          if (imgKids >= 3) return cur;
+        }
+        cur = parent;
+      }
+      return im.closest("a, article, .card, .movie-card, .item") || im.parentElement || im;
+    }
+
     function isHomeView() {
       if (document.getElementById("holoStreamModal")) return false;
       if (document.getElementById("streamSlot")) return false;
@@ -1955,15 +1976,15 @@
         const im = imgs[i];
         if (!im.src) continue;
         if (im.closest("#holoHeroStage, #holoTgPill, #holoTgDetailCard, #holoSplashOnly, header, nav")) continue;
-        const card = im.closest("a, [onclick], article, .card, .movie-card, .item, div") || im;
-        if (seenCard.has(card)) continue;
+        const card = findGridCard(im);
+        if (!card || seenCard.has(card)) continue;
         const alreadyHidden = card.getAttribute("data-holo-dedup") === "1";
         if (!alreadyHidden) {
           const r = im.getBoundingClientRect();
-          if (r.width < 60 || r.height < 80) continue;
+          if (r.width < 55 || r.height < 75) continue;
         }
         seenCard.add(card);
-        const titleEl = card.querySelector("h1, h2, h3, h4, p, span, div:last-child");
+        const titleEl = card.querySelector("h1, h2, h3, h4, p, span");
         const title = (im.alt || (titleEl && titleEl.textContent) || "Movie").trim();
         out.push({ src: im.src, alt: title, card: card });
       }
@@ -2032,7 +2053,6 @@
       const isSearching = inp && (inp.value || "").trim().length > 0;
       let stage = document.getElementById("holoHeroStage");
 
-      // Search chalte waqt hero hide aur sab search results dikhao (zero hidden results)
       if (isSearching) {
         if (stage) stage.style.display = "none";
         restoreAllDedup();
@@ -2047,7 +2067,6 @@
       }
       if (cachedHero.length < 3) return;
 
-      // Insert hero collage directly ABOVE the Search Bar (so Search Bar sits right below it!)
       if (!stage) {
         stage = document.createElement("section");
         stage.id = "holoHeroStage";
@@ -2067,13 +2086,12 @@
 
       stage.style.display = "block";
 
-      // Deduplicate: jo posters upar floating mein hain unhe neeche grid se hide karo
+      // Clear any stale dedup flags on inner wrappers, then hide ONLY the true outer grid card
+      restoreAllDedup();
       const heroSrcSet = new Set(cachedHero.map(function(p) { return p.src; }));
       gridCards.forEach(function(item) {
         if (heroSrcSet.has(item.src)) {
           item.card.setAttribute("data-holo-dedup", "1");
-        } else {
-          item.card.removeAttribute("data-holo-dedup");
         }
       });
 
@@ -2091,20 +2109,15 @@
               const allImgs = document.querySelectorAll('img[src="' + p.src + '"]');
               for (let j = 0; j < allImgs.length; j++) {
                 if (!allImgs[j].closest("#holoHeroStage")) {
-                  const targetCard = allImgs[j].closest("a, [onclick], article, .card, .movie-card, .item, div") || allImgs[j];
-                  targetCard.click();
+                  const targetCard = findGridCard(allImgs[j]);
+                  const clickable = targetCard.matches("a, [onclick]") ? targetCard : (targetCard.querySelector("a, [onclick]") || targetCard);
+                  clickable.click();
                   return;
                 }
               }
               if (p.card && document.body.contains(p.card)) {
-                p.card.click();
-                return;
-              }
-              if (inp && p.alt) {
-                inp.value = p.alt.split("(")[0].trim();
-                inp.dispatchEvent(new Event("input", { bubbles: true }));
-                const sBtn = activeSearchRow && activeSearchRow.querySelector("button:not(#holoVoiceBtn)");
-                if (sBtn) sBtn.click();
+                const clickable = p.card.matches("a, [onclick]") ? p.card : (p.card.querySelector("a, [onclick]") || p.card);
+                clickable.click();
               }
             };
             canvas.appendChild(tile);
@@ -2140,6 +2153,8 @@
     setTimeout(syncHomeHero, 850);
   })();
   /* HOLO_HERO_COLLAGE_END */
+
+
 
 
 
