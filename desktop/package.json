@@ -1,0 +1,22 @@
+{
+  "name": "holo-tv-desktop",
+  "version": "1.0.0",
+  "description": "HOLO TV Desktop Player",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win portable --x64 --publish never",
+    "build:mac": "electron-builder --mac dmg --arm64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "^31.7.7",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "com.holotv.desktop",
+    "productName": "HOLO TV",
+    "directories": { "buildResources": "build", "output": "dist" },
+    "win": { "target": ["portable"], "icon": "build/icon.png", "artifactName": "HOLO_TV_Windows.exe" },
+    "mac": { "target": ["dmg"], "icon": "build/icon.png", "identity": null, "category": "public.app-category.entertainment", "artifactName": "HOLO_TV_macOS.dmg" }
+  }
+}
