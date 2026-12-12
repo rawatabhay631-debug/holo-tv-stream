@@ -1,0 +1,65 @@
+name: Build HOLO Desktop (Windows & macOS)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/build_desktop.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - working-directory: desktop
+        run: npm install
+      - working-directory: desktop
+        run: npm run build:win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: holo-windows-exe
+          path: desktop/dist/HOLO_TV_Windows.exe
+
+  build-macos:
+    runs-on: macos-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - working-directory: desktop
+        run: npm install
+      - working-directory: desktop
+        run: npm run build:mac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: holo-macos-dmg
+          path: desktop/dist/HOLO_TV_macOS.dmg
+
+  release:
+    needs: [build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release_files
+      - name: Publish Desktop Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0-desktop
+          name: HOLO TV Desktop v1.0
+          files: |
+            release_files/holo-windows-exe/HOLO_TV_Windows.exe
+            release_files/holo-macos-dmg/HOLO_TV_macOS.dmg
